@@ -62,6 +62,8 @@ Functions
    relative_pinball_loss
    riqd
    rmae
+   rmse
+   rrmse
    skill_score
 
 

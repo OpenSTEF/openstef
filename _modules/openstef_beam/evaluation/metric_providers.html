@@ -835,6 +835,8 @@ window.runMermaid = runMermaid;</script>
     <span class="n">relative_pinball_loss</span><span class="p">,</span>
     <span class="n">riqd</span><span class="p">,</span>
     <span class="n">rmae</span><span class="p">,</span>
+    <span class="n">rmse</span><span class="p">,</span>
+    <span class="n">rrmse</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_beam.metrics.metrics_helpers</span><span class="w"> </span><span class="kn">import</span> <span class="n">SampleWeighter</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.base_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseConfig</span>
@@ -1418,6 +1420,94 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<div class="viewcode-block" id="RMSEProvider">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.evaluation.metric_providers.RMSEProvider.html#openstef_beam.evaluation.metric_providers.RMSEProvider">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RMSEProvider</span><span class="p">(</span><span class="n">MetricProvider</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Provides Root Mean Squared Error metrics.</span>
+
+<span class="sd">    Computes the square root of the average squared error between predictions</span>
+<span class="sd">    and true values. Penalizes large errors more than MAE.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="nd">@property</span>
+    <span class="nd">@override</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">metric_names</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;RMSE&quot;</span><span class="p">})</span>
+
+    <span class="n">allow_nan</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Whether to allow NaN values in input. If False, NaN value will result in NaN metric output.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
+<div class="viewcode-block" id="RMSEProvider.compute_deterministic">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.evaluation.metric_providers.RMSEProvider.html#openstef_beam.evaluation.metric_providers.RMSEProvider.compute_deterministic">[docs]</a>
+    <span class="nd">@override</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">compute_deterministic</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">y_true</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+        <span class="n">y_pred</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+        <span class="n">quantile</span><span class="p">:</span> <span class="n">Quantile</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">MetricsDict</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;RMSE&quot;</span><span class="p">:</span> <span class="n">rmse</span><span class="p">(</span><span class="n">y_true</span><span class="o">=</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="o">=</span><span class="n">y_pred</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allow_nan</span><span class="p">)}</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="RRMSEProvider">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.evaluation.metric_providers.RRMSEProvider.html#openstef_beam.evaluation.metric_providers.RRMSEProvider">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RRMSEProvider</span><span class="p">(</span><span class="n">MetricProvider</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Provides Relative Root Mean Squared Error metrics.</span>
+
+<span class="sd">    Normalizes RMSE using specified quantile bounds to make errors</span>
+<span class="sd">    comparable across different scales.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="nd">@property</span>
+    <span class="nd">@override</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">metric_names</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;rRMSE&quot;</span><span class="p">})</span>
+
+    <span class="n">lower_quantile</span><span class="p">:</span> <span class="n">Quantile</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="n">Quantile</span><span class="p">(</span><span class="mf">0.01</span><span class="p">),</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Lower quantile bound for rRMSE normalization.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">upper_quantile</span><span class="p">:</span> <span class="n">Quantile</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="n">Quantile</span><span class="p">(</span><span class="mf">0.99</span><span class="p">),</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Upper quantile bound for rRMSE normalization.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">norm_value</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Optional pre-calculated normalization value. If provided, it will be used directly instead &quot;</span>
+        <span class="s2">&quot;of calculating the range from quantiles.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">allow_nan</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Whether to allow NaN values in input. If False, NaN value will result in NaN metric output.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
+<div class="viewcode-block" id="RRMSEProvider.compute_deterministic">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.evaluation.metric_providers.RRMSEProvider.html#openstef_beam.evaluation.metric_providers.RRMSEProvider.compute_deterministic">[docs]</a>
+    <span class="nd">@override</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">compute_deterministic</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">y_true</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+        <span class="n">y_pred</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+        <span class="n">quantile</span><span class="p">:</span> <span class="n">Quantile</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">MetricsDict</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="s2">&quot;rRMSE&quot;</span><span class="p">:</span> <span class="n">rrmse</span><span class="p">(</span>
+                <span class="n">y_true</span><span class="o">=</span><span class="n">y_true</span><span class="p">,</span>
+                <span class="n">y_pred</span><span class="o">=</span><span class="n">y_pred</span><span class="p">,</span>
+                <span class="n">lower_quantile</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">lower_quantile</span><span class="p">,</span>
+                <span class="n">upper_quantile</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">upper_quantile</span><span class="p">,</span>
+                <span class="n">norm_value</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">norm_value</span><span class="p">,</span>
+                <span class="n">allow_nan</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allow_nan</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">}</span></div>
+</div>
+
+
+
 <div class="viewcode-block" id="RMAEPeakHoursProvider">
 <a class="viewcode-back" href="../../../api/generated/openstef_beam.evaluation.metric_providers.RMAEPeakHoursProvider.html#openstef_beam.evaluation.metric_providers.RMAEPeakHoursProvider">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RMAEPeakHoursProvider</span><span class="p">(</span><span class="n">MetricProvider</span><span class="p">):</span>
@@ -1808,6 +1898,8 @@ window.runMermaid = runMermaid;</script>
     <span class="s2">&quot;RIQDProvider&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RMAEPeakHoursProvider&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RMAEProvider&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;RMSEProvider&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;RRMSEProvider&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RelativePinballLossProvider&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 </pre></div>

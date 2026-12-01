@@ -814,7 +814,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_beam.metrics.metrics_helpers</span><span class="w"> </span><span class="kn">import</span> <span class="n">equals_zero</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_beam.metrics.metrics_helpers</span><span class="w"> </span><span class="kn">import</span> <span class="n">equals_zero</span><span class="p">,</span> <span class="n">normalize_by_range</span><span class="p">,</span> <span class="n">weighted_mean_error</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Quantile</span>
 
 <span class="n">_Q_05</span> <span class="o">=</span> <span class="n">Quantile</span><span class="p">(</span><span class="mf">0.05</span><span class="p">)</span>
@@ -898,16 +898,7 @@ window.runMermaid = runMermaid;</script>
     <span class="c1"># Calculate absolute errors</span>
     <span class="n">ae</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">y_true</span> <span class="o">-</span> <span class="n">y_pred</span><span class="p">)</span>
 
-    <span class="c1"># Drop NaN errors if allow_nan is True, together with their weights</span>
-    <span class="k">if</span> <span class="n">allow_nan</span><span class="p">:</span>
-        <span class="n">mask</span> <span class="o">=</span> <span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">ae</span><span class="p">)</span>
-        <span class="n">ae</span> <span class="o">=</span> <span class="n">ae</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">sample_weights</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">sample_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">sample_weights</span><span class="p">)[</span><span class="n">mask</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">ae</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;NaN&quot;</span><span class="p">)</span>
-
-    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">ae</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">sample_weights</span><span class="p">))</span></div>
+    <span class="k">return</span> <span class="n">weighted_mean_error</span><span class="p">(</span><span class="n">ae</span><span class="p">,</span> <span class="n">sample_weights</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">)</span></div>
 
 
 
@@ -969,29 +960,126 @@ window.runMermaid = runMermaid;</script>
     <span class="c1"># Ensure inputs are numpy arrays</span>
     <span class="n">y_true</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span>
     <span class="n">y_pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_pred</span><span class="p">)</span>
+
+    <span class="n">mae_value</span> <span class="o">=</span> <span class="n">mae</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">sample_weights</span><span class="o">=</span><span class="n">sample_weights</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">normalize_by_range</span><span class="p">(</span>
+        <span class="n">mae_value</span><span class="p">,</span>
+        <span class="n">y_true</span><span class="p">,</span>
+        <span class="n">lower_quantile</span><span class="o">=</span><span class="n">lower_quantile</span><span class="p">,</span>
+        <span class="n">upper_quantile</span><span class="o">=</span><span class="n">upper_quantile</span><span class="p">,</span>
+        <span class="n">norm_value</span><span class="o">=</span><span class="n">norm_value</span><span class="p">,</span>
+        <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">,</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="rmse">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.metrics.rmse.html#openstef_beam.metrics.rmse">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">rmse</span><span class="p">(</span>
+    <span class="n">y_true</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+    <span class="n">y_pred</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">sample_weights</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">allow_nan</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate the Root Mean Squared Error (RMSE).</span>
+
+<span class="sd">    RMSE is the square root of the average squared error. Because errors are squared</span>
+<span class="sd">    before averaging, large errors weigh more than in the MAE, which makes RMSE more</span>
+<span class="sd">    sensitive to occasional large misses such as a missed peak. It is expressed in the</span>
+<span class="sd">    same units as the data.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        y_true: Ground truth values with shape (num_samples,).</span>
+<span class="sd">        y_pred: Predicted values with shape (num_samples,).</span>
+<span class="sd">        sample_weights: Optional weights for each sample with shape (num_samples,).</span>
+<span class="sd">            If None, all samples are weighted equally.</span>
+<span class="sd">        allow_nan: If True, allows NaN values in y_true and y_pred, which will be</span>
+<span class="sd">            ignored in the RMSE calculation. If False, any NaN values will result in a NaN RMSE.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The Root Mean Squared Error as a float.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        Basic usage with energy load data</span>
+
+<span class="sd">        &gt;&gt;&gt; import numpy as np</span>
+<span class="sd">        &gt;&gt;&gt; y_true = np.array([100, 120, 110, 130, 105])</span>
+<span class="sd">        &gt;&gt;&gt; y_pred = np.array([98, 122, 108, 132, 107])</span>
+<span class="sd">        &gt;&gt;&gt; rmse(y_true, y_pred)</span>
+<span class="sd">        2.0</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="c1"># Ensure inputs are numpy arrays</span>
+    <span class="n">y_true</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span>
+    <span class="n">y_pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_pred</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">y_true</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">y_pred</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;NaN&quot;</span><span class="p">)</span>
 
-    <span class="c1"># Calculate MAE</span>
-    <span class="n">mae_value</span> <span class="o">=</span> <span class="n">mae</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">sample_weights</span><span class="o">=</span><span class="n">sample_weights</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">mae_value</span><span class="p">):</span>
-        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;NaN&quot;</span><span class="p">)</span>
+    <span class="c1"># Calculate squared errors</span>
+    <span class="n">se</span> <span class="o">=</span> <span class="p">(</span><span class="n">y_true</span> <span class="o">-</span> <span class="n">y_pred</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span>
 
-    <span class="c1"># Calculate range using quantile, ignoring missing true values if allow_nan is True</span>
-    <span class="k">if</span> <span class="n">norm_value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">y_range</span> <span class="o">=</span> <span class="n">norm_value</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">quantile</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nanquantile</span> <span class="k">if</span> <span class="n">allow_nan</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">quantile</span>
-        <span class="n">y_range</span> <span class="o">=</span> <span class="n">quantile</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">q</span><span class="o">=</span><span class="n">upper_quantile</span><span class="p">)</span> <span class="o">-</span> <span class="n">quantile</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">q</span><span class="o">=</span><span class="n">lower_quantile</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">weighted_mean_error</span><span class="p">(</span><span class="n">se</span><span class="p">,</span> <span class="n">sample_weights</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">)))</span></div>
 
-    <span class="c1"># Avoid division by zero if range is zero</span>
-    <span class="k">if</span> <span class="n">y_range</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;NaN&quot;</span><span class="p">)</span>
 
-    <span class="c1"># Calculate rMAE</span>
-    <span class="n">rmae</span> <span class="o">=</span> <span class="n">mae_value</span> <span class="o">/</span> <span class="n">y_range</span>
 
-    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">rmae</span><span class="p">)</span></div>
+<div class="viewcode-block" id="rrmse">
+<a class="viewcode-back" href="../../../api/generated/openstef_beam.metrics.rrmse.html#openstef_beam.metrics.rrmse">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">rrmse</span><span class="p">(</span>
+    <span class="n">y_true</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+    <span class="n">y_pred</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">lower_quantile</span><span class="p">:</span> <span class="n">Quantile</span> <span class="o">=</span> <span class="n">_Q_05</span><span class="p">,</span>
+    <span class="n">upper_quantile</span><span class="p">:</span> <span class="n">Quantile</span> <span class="o">=</span> <span class="n">_Q_95</span><span class="p">,</span>
+    <span class="n">norm_value</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">allow_nan</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">sample_weights</span><span class="p">:</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate the relative Root Mean Squared Error (rRMSE) using percentiles for range calculation.</span>
+
+<span class="sd">    The rRMSE normalizes the RMSE in the same way as :func:`rmae` normalizes the MAE:</span>
+<span class="sd">    by default by the range of true values between two quantiles, or by norm_value</span>
+<span class="sd">    when it is provided. This makes it scale-invariant and comparable across targets.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        y_true: Ground truth values with shape (num_samples,).</span>
+<span class="sd">        y_pred: Predicted values with shape (num_samples,).</span>
+<span class="sd">        lower_quantile: Lower quantile for range calculation. Must be in [0, 1].</span>
+<span class="sd">        upper_quantile: Upper quantile for range calculation. Must be in [0, 1]</span>
+<span class="sd">            and greater than lower_quantile.</span>
+<span class="sd">        norm_value: Optional pre-calculated normalization value. If provided, it will be used</span>
+<span class="sd">            directly instead of calculating the range from quantiles.</span>
+<span class="sd">        allow_nan: If True, allows NaN values in y_true and y_pred, which will be</span>
+<span class="sd">            ignored in the rRMSE calculation. If False, any NaN values will result in a NaN rRMSE.</span>
+<span class="sd">        sample_weights: Optional weights for each sample with shape (num_samples,).</span>
+<span class="sd">            If None, all samples are weighted equally.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The relative Root Mean Squared Error as a float. Returns NaN if the range</span>
+<span class="sd">        between quantiles is zero.</span>
+
+<span class="sd">    Example:</span>
+<span class="sd">        Basic usage with energy load data</span>
+
+<span class="sd">        &gt;&gt;&gt; import numpy as np</span>
+<span class="sd">        &gt;&gt;&gt; y_true = np.array([100, 120, 110, 130, 105])</span>
+<span class="sd">        &gt;&gt;&gt; y_pred = np.array([98, 122, 108, 135, 107])</span>
+<span class="sd">        &gt;&gt;&gt; error = rrmse(y_true, y_pred)</span>
+<span class="sd">        &gt;&gt;&gt; round(error, 3)</span>
+<span class="sd">        0.106</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="c1"># Ensure inputs are numpy arrays</span>
+    <span class="n">y_true</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_true</span><span class="p">)</span>
+    <span class="n">y_pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">y_pred</span><span class="p">)</span>
+
+    <span class="n">rmse_value</span> <span class="o">=</span> <span class="n">rmse</span><span class="p">(</span><span class="n">y_true</span><span class="p">,</span> <span class="n">y_pred</span><span class="p">,</span> <span class="n">sample_weights</span><span class="o">=</span><span class="n">sample_weights</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">normalize_by_range</span><span class="p">(</span>
+        <span class="n">rmse_value</span><span class="p">,</span>
+        <span class="n">y_true</span><span class="p">,</span>
+        <span class="n">lower_quantile</span><span class="o">=</span><span class="n">lower_quantile</span><span class="p">,</span>
+        <span class="n">upper_quantile</span><span class="o">=</span><span class="n">upper_quantile</span><span class="p">,</span>
+        <span class="n">norm_value</span><span class="o">=</span><span class="n">norm_value</span><span class="p">,</span>
+        <span class="n">allow_nan</span><span class="o">=</span><span class="n">allow_nan</span><span class="p">,</span>
+    <span class="p">)</span></div>
 
 
 

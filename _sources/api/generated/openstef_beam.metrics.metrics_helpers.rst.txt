@@ -30,8 +30,10 @@ Functions
    :template: custom_function.rst
 
    equals_zero
+   normalize_by_range
    represented_interval_weights
    skill_score
+   weighted_mean_error
 
 
 

@@ -43,6 +43,8 @@ Classes
    RIQDProvider
    RMAEPeakHoursProvider
    RMAEProvider
+   RMSEProvider
+   RRMSEProvider
    RelativePinballLossProvider
 
 
