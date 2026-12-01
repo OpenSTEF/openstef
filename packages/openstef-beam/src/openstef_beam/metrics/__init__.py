@@ -32,6 +32,8 @@ from openstef_beam.metrics.metrics_deterministic import (
     relative_pinball_loss,
     riqd,
     rmae,
+    rmse,
+    rrmse,
 )
 from openstef_beam.metrics.metrics_helpers import SampleWeighter, skill_score
 from openstef_beam.metrics.metrics_probabilistic import (
@@ -63,5 +65,7 @@ __all__ = [
     "relative_pinball_loss",
     "riqd",
     "rmae",
+    "rmse",
+    "rrmse",
     "skill_score",
 ]

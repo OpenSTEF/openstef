@@ -110,3 +110,73 @@ def represented_interval_weights(
     boundaries[1:-1] = 0.5 * (q[:-1] + q[1:])
 
     return np.diff(boundaries)
+
+
+def weighted_mean_error(
+    errors: npt.NDArray[np.floating],
+    sample_weights: npt.NDArray[np.floating] | None = None,
+    *,
+    allow_nan: bool = False,
+) -> float:
+    """Calculate the weighted mean of per-sample errors.
+
+    Args:
+        errors: Per-sample errors with shape (num_samples,), e.g. absolute or squared errors.
+        sample_weights: Optional weights for each sample with shape (num_samples,).
+            If None, all samples are weighted equally.
+        allow_nan: If True, NaN errors are dropped together with their weights.
+            If False, any NaN error results in a NaN mean.
+
+    Returns:
+        The weighted mean as a float. Returns NaN if no samples remain.
+    """
+    if allow_nan:
+        mask = ~np.isnan(errors)
+        errors = errors[mask]
+        if sample_weights is not None:
+            sample_weights = np.asarray(sample_weights)[mask]
+
+    if errors.size == 0:
+        return float("NaN")
+
+    return float(np.average(errors, weights=sample_weights))
+
+
+def normalize_by_range(
+    error: float,
+    y_true: npt.NDArray[np.floating],
+    *,
+    lower_quantile: Quantile,
+    upper_quantile: Quantile,
+    norm_value: float | None,
+    allow_nan: bool,
+) -> float:
+    """Normalize an error by the range of the true values or by a given norm value.
+
+    Args:
+        error: The error to normalize, e.g. a MAE or RMSE value.
+        y_true: Ground truth values with shape (num_samples,).
+        lower_quantile: Lower quantile of ``y_true`` for the range. Must be in [0, 1].
+        upper_quantile: Upper quantile of ``y_true`` for the range. Must be in [0, 1]
+            and greater than lower_quantile.
+        norm_value: Optional pre-calculated normalization value. If provided, it is used
+            directly instead of the quantile range.
+        allow_nan: If True, NaN values in ``y_true`` are ignored when computing the range.
+
+    Returns:
+        The normalized error as a float. Returns NaN if the error is NaN or the range is zero.
+    """
+    if np.isnan(error):
+        return float("NaN")
+
+    if norm_value is not None:
+        y_range = norm_value
+    else:
+        quantile = np.nanquantile if allow_nan else np.quantile
+        y_range = quantile(y_true, q=upper_quantile) - quantile(y_true, q=lower_quantile)
+
+    # Avoid division by zero if range is zero
+    if y_range == 0:
+        return float("NaN")
+
+    return float(error / y_range)
