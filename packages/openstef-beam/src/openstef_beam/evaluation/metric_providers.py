@@ -26,6 +26,7 @@ from openstef_beam.evaluation.evaluation_helper import (
 from openstef_beam.evaluation.models.subset import MetricsDict, QuantileMetricsDict
 from openstef_beam.evaluation.models.window import Filtering
 from openstef_beam.metrics import (
+    brier_score,
     completeness,
     confusion_matrix,
     crpss,
@@ -254,6 +255,54 @@ class PeakMetricProvider(MetricProvider):
         metrics[f"effective_F{self.beta}"] = fbeta(effective_pr, beta=self.beta)
 
         return metrics
+
+
+class PeakBrierProvider(MetricProvider):
+    """Provides the Brier score of peak detection from the full quantile forecast.
+
+    The peak metrics of :class:`PeakMetricProvider` score one quantile at a
+    time. This provider instead takes the probability of a peak from all
+    quantiles together, so the result does not depend on the quantile choice.
+    It uses the same thresholds as :class:`PeakMetricProvider`.
+    """
+
+    @property
+    @override
+    def metric_names(self) -> frozenset[str]:
+        return frozenset({"brier_score_pos", "brier_score_neg"})
+
+    limit_pos: float = Field(
+        default=0.5,
+        description="Positive peak threshold. Values above it are a positive peak.",
+    )
+    limit_neg: float = Field(
+        default=-0.5,
+        description="Negative peak threshold. Values below it are a negative peak.",
+    )
+
+    @override
+    def compute_probabilistic(
+        self,
+        y_true: npt.NDArray[np.floating],
+        y_pred: npt.NDArray[np.floating],
+        quantiles: list[Quantile],
+    ) -> QuantileMetricsDict:
+        """Compute the Brier score of positive and negative peaks.
+
+        Args:
+            y_true: True values, 1D array of shape (num_samples,).
+            y_pred: Predicted values, 2D array of shape (num_samples, num_quantiles).
+            quantiles: Quantiles used for prediction, sequence of length (num_quantiles,).
+
+        Returns:
+            QuantileMetricsDict with the global ``brier_score_pos`` and ``brier_score_neg``.
+        """
+        return {
+            "global": {
+                "brier_score_pos": brier_score(y_true, y_pred, quantiles, self.limit_pos, direction="above"),
+                "brier_score_neg": brier_score(y_true, y_pred, quantiles, self.limit_neg, direction="below"),
+            }
+        }
 
 
 class RCRPSProvider(MetricProvider):
