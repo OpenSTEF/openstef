@@ -730,13 +730,13 @@ a resolver refuses to install both at once.</p>
 <thead>
 <tr class="row-odd"><th class="head"><p>Package</p></th>
 <th class="head"><p>CPU (default)</p></th>
-<th class="head"><p>GPU (CUDA; Linux/Windows)</p></th>
+<th class="head"><p>GPU (CUDA 13; Linux/Windows)</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">openstef-foundation-models</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">[cpu]</span></code> (onnxruntime)</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">[gpu]</span></code> (onnxruntime-gpu)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[gpu]</span></code> (onnxruntime-gpu + NVIDIA CUDA 13 / cuDNN 9 wheels)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">openstef-models</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">[xgb-cpu]</span></code></p></td>
@@ -745,16 +745,25 @@ a resolver refuses to install both at once.</p>
 </tbody>
 </table>
 </div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">[gpu]</span></code> extra for <code class="docutils literal notranslate"><span class="pre">openstef-foundation-models</span></code> now installs NVIDIA CUDA 13
+wheels (previously CUDA 12). If your environment or hardware only supports CUDA 12,
+you may need to pin an older version of <code class="docutils literal notranslate"><span class="pre">openstef-foundation-models</span></code> or update your
+CUDA toolkit.</p>
+</div>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># CPU build (works on every platform; the flavour the meta-package ships)</span>
 pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;openstef-foundation-models[cpu]&quot;</span>
 
-<span class="c1"># GPU build (CUDA-enabled Linux or Windows only)</span>
+<span class="c1"># GPU build (CUDA 13; Linux or Windows only)</span>
 pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;openstef-foundation-models[gpu]&quot;</span>
 </pre></div>
 </div>
 <p>The <code class="docutils literal notranslate"><span class="pre">openstef</span></code> meta-package (and its <code class="docutils literal notranslate"><span class="pre">[all]</span></code> extra) always selects the CPU builds.
-For GPU, install the component package directly with its <code class="docutils literal notranslate"><span class="pre">[gpu]</span></code> extra. GPU wheels are
-published for Linux and Windows with CUDA; there is no GPU build for macOS.</p>
+For GPU, install the component package directly with its <code class="docutils literal notranslate"><span class="pre">[gpu]</span></code> extra. The <code class="docutils literal notranslate"><span class="pre">[gpu]</span></code>
+extra pulls the matching NVIDIA CUDA 13 and cuDNN 9 wheels automatically, so no system
+CUDA install is required. GPU wheels are published for Linux and Windows; there is no
+GPU build for macOS.</p>
 <p>Feature extras are additive — combine as many as you need:</p>
 <div class="pst-scrollable-table-container"><table class="table" id="id5">
 <caption><span class="caption-text">Optional feature extras</span><a class="headerlink" href="#id5" title="Link to this table">#</a></caption>
@@ -811,7 +820,7 @@ uv<span class="w"> </span>run<span class="w"> </span>poe<span class="w"> </span>
 <p>A plain <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">sync</span></code> installs the default <code class="docutils literal notranslate"><span class="pre">dev</span></code> group: every workspace package in
 editable mode plus the full toolbelt (test, lint, type-check, notebooks, docs). One
 command, no <code class="docutils literal notranslate"><span class="pre">--all-groups</span></code> or <code class="docutils literal notranslate"><span class="pre">--all-packages</span></code> needed.</p>
-<p>For a GPU development environment (CUDA; Linux/Windows), swap the runtime flavour:</p>
+<p>For a GPU development environment (CUDA 13; Linux/Windows), swap the runtime flavour:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>sync<span class="w"> </span>--no-default-groups<span class="w"> </span>--group<span class="w"> </span>dev-gpu
 </pre></div>
 </div>
