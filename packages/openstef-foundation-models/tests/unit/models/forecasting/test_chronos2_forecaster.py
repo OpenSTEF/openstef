@@ -15,11 +15,12 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.types import LeadTime, Quantile
 from openstef_foundation_models.models.checkpoint import CheckpointMetadata
-from openstef_foundation_models.models.forecasting import Chronos2Forecaster
+from openstef_foundation_models.models.forecasting import Chronos2Forecaster, Chronos2HyperParams
 
 # Chronos-2's native quantile grid (21 levels).
 NATIVE_QUANTILES = [
@@ -522,3 +523,106 @@ def test_build_inputs_rejects_more_covariates_than_frozen_axis() -> None:
     # Act / Assert
     with pytest.raises(ValueError, match="covariate axis is frozen at 1"):
         forecaster.predict(data)
+
+
+def _forecaster_with_window(backend: RecordingBackend, **window: timedelta) -> Chronos2Forecaster:
+    """Build a forecaster whose hyperparameters override the checkpoint window."""
+    return Chronos2Forecaster(
+        backend=backend,
+        hyperparams=Chronos2HyperParams(**window),
+        quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        horizons=[LeadTime.from_string("PT2H")],
+    )
+
+
+def test_window_steps_default_to_checkpoint_values(forecaster: Chronos2Forecaster) -> None:
+    """Without overrides the window steps equal the checkpoint context and horizon."""
+    # Act / Assert
+    assert forecaster.context_steps == CONTEXT_LENGTH
+    assert forecaster.horizon_steps == OUTPUT_PATCH_SIZE * HORIZON_PATCHES
+
+
+def test_context_override_sets_context_steps_and_model_context_width(backend: RecordingBackend) -> None:
+    """An 8-hour context override becomes 32 steps and sets the model's context width."""
+    # Arrange
+    forecaster = _forecaster_with_window(backend, context_length=timedelta(hours=8))
+
+    # Act
+    forecaster.predict(_make_input())
+
+    # Assert
+    assert forecaster.context_steps == 32
+    assert backend.last_inputs is not None
+    assert backend.last_inputs["context"].shape == (1, 32)
+    assert backend.last_inputs["attention_mask"].shape == (1, 32)
+
+
+def test_horizon_override_sets_horizon_steps_and_future_covariate_width(backend: RecordingBackend) -> None:
+    """A 4-hour horizon override becomes 16 steps and sets the model's future width."""
+    # Arrange
+    forecaster = _forecaster_with_window(backend, horizon_length=timedelta(hours=4))
+
+    # Act
+    forecaster.predict(_make_input())
+
+    # Assert
+    assert forecaster.horizon_steps == 16
+    assert backend.last_inputs is not None
+    assert backend.last_inputs["future_covariates"].shape == (1, 16)
+    assert backend.last_inputs["future_covariates_mask"].shape == (1, 16)
+
+
+@pytest.mark.parametrize(
+    ("window", "message"),
+    [
+        pytest.param({"context_length": timedelta(hours=1)}, "context_length must be", id="context_not_whole_patches"),
+        pytest.param({"context_length": timedelta(hours=20)}, "context_length must be", id="context_above_max"),
+        pytest.param({"context_length": timedelta(minutes=5)}, "context_length must be", id="context_below_one_sample"),
+        pytest.param({"horizon_length": timedelta(hours=1)}, "horizon_length must be", id="horizon_not_whole_patches"),
+        pytest.param({"horizon_length": timedelta(hours=10)}, "horizon_length must be", id="horizon_above_max"),
+    ],
+)
+def test_forecaster_rejects_window_overrides_outside_checkpoint_limits(
+    backend: RecordingBackend, window: dict[str, timedelta], message: str
+) -> None:
+    """Windows that are not positive whole patches or exceed the checkpoint maximum fail at construction."""
+    # Act / Assert
+    with pytest.raises(ValueError, match=message):
+        _forecaster_with_window(backend, **window)
+
+
+def test_static_checkpoint_rejects_window_overrides_that_differ_from_frozen_shapes(
+    metadata: CheckpointMetadata,
+) -> None:
+    """A static-shape checkpoint freezes both windows, so any other override fails at construction."""
+    # Arrange
+    static_backend = RecordingBackend(metadata.model_copy(update={"static_shapes": True}))
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="frozen to"):
+        _forecaster_with_window(static_backend, context_length=timedelta(hours=8))
+
+
+def test_static_checkpoint_accepts_window_overrides_equal_to_frozen_shapes(metadata: CheckpointMetadata) -> None:
+    """Overrides that equal the frozen window sizes are accepted by a static-shape checkpoint."""
+    # Arrange
+    static_backend = RecordingBackend(metadata.model_copy(update={"static_shapes": True}))
+
+    # Act
+    forecaster = _forecaster_with_window(
+        static_backend,
+        context_length=timedelta(minutes=15 * metadata.context_length),
+        horizon_length=timedelta(minutes=15 * metadata.horizon_length),
+    )
+
+    # Assert
+    assert forecaster.context_steps == metadata.context_length
+    assert forecaster.horizon_steps == metadata.horizon_length
+
+
+@pytest.mark.parametrize("field", ["context_length", "horizon_length"])
+def test_hyperparams_reject_non_positive_window(field: str) -> None:
+    """A zero-length window is rejected by the hyperparameter field constraint."""
+    # Act / Assert
+    with pytest.raises(ValidationError):
+        Chronos2HyperParams(**{field: timedelta(0)})
