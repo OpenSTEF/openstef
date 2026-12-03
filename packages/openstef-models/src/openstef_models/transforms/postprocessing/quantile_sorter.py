@@ -72,9 +72,12 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
         if valid.all():
             sorted_values = np.sort(values, axis=1)
         else:
+            # Sort finite values first within each row, keeping their original dtype.
+            sort_order = np.lexsort((np.where(valid, values, 0), ~valid), axis=1)
+            packed_values = np.take_along_axis(values, sort_order, axis=1)
+            packed_valid = np.take_along_axis(valid, sort_order, axis=1)
             sorted_values = values.copy()
-            for row, valid_row in zip(sorted_values, valid, strict=True):
-                row[valid_row] = np.sort(row[valid_row])
+            sorted_values[valid] = packed_values[packed_valid]
 
         predictions[quantile_columns] = pd.DataFrame(
             data=sorted_values,

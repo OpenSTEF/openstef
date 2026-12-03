@@ -360,6 +360,20 @@ class ForecastDataset(TimeSeriesDataset):
         return self.data[self.standard_deviation_column]
 
     @property
+    def forecast_mean_series(self) -> pd.Series:
+        """Extract the forecast mean series if it exists.
+
+        Returns:
+            Time series containing forecast mean values with original datetime index.
+
+        Raises:
+            MissingColumnsError: If the forecast mean column is not found.
+        """
+        if self.forecast_mean_column not in self.data.columns:
+            raise MissingColumnsError(missing_columns=[self.forecast_mean_column])
+        return self.data[self.forecast_mean_column]
+
+    @property
     def quantiles_data(self) -> pd.DataFrame:
         """Extract DataFrame containing only the quantile forecast columns.
 

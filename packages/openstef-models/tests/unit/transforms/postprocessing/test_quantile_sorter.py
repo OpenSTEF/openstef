@@ -4,6 +4,7 @@
 
 from datetime import timedelta
 
+import numpy as np
 import pandas as pd
 
 from openstef_core.datasets import ForecastDataset
@@ -46,3 +47,27 @@ def test_quantile_sorter_transform_enforces_monotonic_ordering():
     # Check that sample interval and index are preserved
     assert sorted_dataset.sample_interval == unsorted_dataset.sample_interval
     pd.testing.assert_index_equal(sorted_dataset.data.index, unsorted_dataset.data.index)
+
+
+def test_quantile_sorter_preserves_nonfinite_positions():
+    # Arrange
+    index = pd.date_range("2026-01-01", periods=3, tz="UTC", freq="15min")
+    quantiles = ["quantile_P10", "quantile_P30", "quantile_P50", "quantile_P90"]
+    predictions = pd.DataFrame(
+        [[8.0, np.nan, 2.0, 4.0], [np.inf, 9.0, -np.inf, 3.0], [np.nan, np.inf, -np.inf, np.nan]],
+        columns=quantiles,
+        index=index,
+    )
+    expected = pd.DataFrame(
+        [[2.0, np.nan, 4.0, 8.0], [np.inf, 3.0, -np.inf, 9.0], [np.nan, np.inf, -np.inf, np.nan]],
+        columns=quantiles,
+        index=index,
+    )
+    dataset = ForecastDataset(predictions)
+
+    # Act
+    result = QuantileSorter().transform(dataset)
+
+    # Assert
+    pd.testing.assert_frame_equal(result.quantiles_data, expected)
+    pd.testing.assert_frame_equal(dataset.quantiles_data, predictions)

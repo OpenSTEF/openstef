@@ -4,37 +4,58 @@
 
 """Forecast mean and standard deviation calculated from available quantiles."""
 
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
+from pydantic import BaseModel, Field
 
 from openstef_core.datasets import ForecastDataset
 from openstef_core.mixins import Transform
 
-_MIN_QUANTILES_FOR_INTEGRATION = 2
 
-
-class QuantileMomentsAdder(Transform[ForecastDataset, ForecastDataset]):
+class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset]):
     """Add forecast mean and standard deviation over the available probability range.
 
-    Apply after quantile crossing correction. Each row uses its finite quantiles
-    and their actual probability levels. The trapezoidal rule integrates the
-    quantile values for the mean and the squared deviations for the variance.
-    Both integrals are divided by the span from the lowest to the highest valid
-    probability. Missing interior points are skipped and the tails are not extrapolated.
+    Apply after quantile crossing correction. For one forecast row, let
+    p_1 < ... < p_n be the probability levels of its n finite quantile values.
+    Let Q(p) be the forecast quantile function and q_i = Q(p_i) the forecast
+    value at level p_i. For each adjacent pair i = 1, ..., n - 1, let
+    dp_i = p_(i+1) - p_i be its probability width. The total covered span is
+    M = p_n - p_1.
 
-    Args:
-        min_valid_quantiles: Minimum number of finite quantiles per row. Two
-            points are needed to form an integration interval. Both outputs
-            are NaN when the row has too few points, has no positive probability
-            span, or still contains a quantile crossing.
+    The trapezoidal estimates over this span are::
+
+        mean = sum_i dp_i * (q_i + q_(i+1)) / (2 * M)
+        variance = sum_i dp_i * ((q_i - mean)**2 + (q_(i+1) - mean)**2) / (2 * M)
+        stdev = sqrt(variance)
+
+    Both sums run over the n - 1 adjacent pairs. Each row uses its own
+    endpoints. Missing interior quantiles are skipped, so the surrounding
+    valid levels become adjacent. The tails outside the span are not
+    extrapolated. Both outputs are NaN if too few quantiles are finite, the
+    span is zero, or a quantile crossing remains.
+
+    Example:
+        >>> import pandas as pd
+        >>> from openstef_core.datasets import ForecastDataset
+        >>> forecasts = ForecastDataset(pd.DataFrame(
+        ...     {"quantile_P10": [2.0], "quantile_P90": [6.0]},
+        ...     index=pd.date_range("2026-01-01", periods=1, tz="UTC", freq="15min"),
+        ... ))
+        >>> result = QuantileMomentsAdder().transform(forecasts)
+        >>> result.forecast_mean_series.tolist()
+        [4.0]
+        >>> result.standard_deviation_series.tolist()
+        [2.0]
     """
 
-    def __init__(self, min_valid_quantiles: int = _MIN_QUANTILES_FOR_INTEGRATION) -> None:
-        """Set the minimum number of finite points used to estimate the moments."""
-        if min_valid_quantiles < _MIN_QUANTILES_FOR_INTEGRATION:
-            raise ValueError("min_valid_quantiles must be at least 2.")
-        self.min_valid_quantiles = min_valid_quantiles
+    _MIN_QUANTILES_FOR_INTEGRATION: ClassVar[int] = 2
+
+    min_valid_quantiles: int = Field(
+        default=_MIN_QUANTILES_FOR_INTEGRATION,
+        ge=_MIN_QUANTILES_FOR_INTEGRATION,
+        description="Minimum number of finite quantiles per row. Two points form one integration interval.",
+    )
 
     @property
     @override

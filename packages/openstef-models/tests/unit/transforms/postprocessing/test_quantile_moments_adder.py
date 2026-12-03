@@ -5,6 +5,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from openstef_core.datasets import ForecastDataset
 from openstef_core.mixins import TransformPipeline
@@ -36,22 +37,26 @@ from openstef_models.transforms.postprocessing import QuantileMomentsAdder, Quan
     ],
 )
 def test_moments_follow_the_available_grid(levels: list[float], values: list[float], mean: float, stdev: float) -> None:
+    # Arrange
     quantiles = [Quantile(level) for level in levels]
     index = pd.date_range("2026-01-01", periods=1, tz="UTC", freq="15min")
     predictions = pd.DataFrame([values], columns=[q.format() for q in quantiles], index=index)
     predictions["std"] = 999
     original = ForecastDataset(predictions, standard_deviation_column="std")
 
+    # Act
     result = QuantileMomentsAdder().transform(original)
     round_trip = ForecastDataset(result.to_pandas())
 
-    assert round_trip.data["forecast_mean"].iloc[0] == pytest.approx(mean)
+    # Assert
+    assert round_trip.forecast_mean_series.iloc[0] == pytest.approx(mean)
     assert round_trip.standard_deviation_series.iloc[0] == pytest.approx(stdev)
     assert round_trip.quantiles == quantiles
     pd.testing.assert_frame_equal(round_trip.quantiles_data, original.quantiles_data)
 
 
 def test_missing_values_keep_their_probability_levels_when_sorting() -> None:
+    # Arrange
     predictions = ForecastDataset(
         pd.DataFrame(
             {
@@ -66,10 +71,12 @@ def test_missing_values_keep_their_probability_levels_when_sorting() -> None:
     transform = QuantileMomentsAdder()
     pipeline = TransformPipeline(transforms=[QuantileSorter(), transform])
 
+    # Act
     before_sorting = transform.transform(predictions)
-    assert before_sorting.standard_deviation_series.isna().all()
-
     result = pipeline.transform(predictions)
+
+    # Assert
+    assert before_sorting.standard_deviation_series.isna().all()
     assert np.isnan(result.data["quantile_P10"].iloc[0])
     assert result.data["quantile_P50"].iloc[0] == 120.0
     assert result.data["forecast_mean"].iloc[0] == pytest.approx(123.33333333)
@@ -80,6 +87,7 @@ def test_missing_values_keep_their_probability_levels_when_sorting() -> None:
 
 
 def test_custom_mean_column_round_trips() -> None:
+    # Arrange
     predictions = ForecastDataset(
         pd.DataFrame(
             {"quantile_P10": [2.0], "quantile_P90": [6.0]},
@@ -88,11 +96,14 @@ def test_custom_mean_column_round_trips() -> None:
         forecast_mean_column="expected_load",
     )
 
+    # Act
     result = QuantileMomentsAdder().transform(predictions)
     round_trip = ForecastDataset(result.to_pandas())
 
+    # Assert
     assert round_trip.forecast_mean_column == "expected_load"
-    assert round_trip.data["expected_load"].iloc[0] == 4.0
+    expected = pd.Series([4.0], index=predictions.index, name="expected_load")
+    pd.testing.assert_series_equal(round_trip.forecast_mean_series, expected)
     assert round_trip.quantiles == predictions.quantiles
 
 
@@ -105,6 +116,7 @@ def test_custom_mean_column_round_trips() -> None:
     ],
 )
 def test_minimum_valid_quantiles(minimum: int, expected_means: list[float], expected_stdevs: list[float]) -> None:
+    # Arrange
     predictions = ForecastDataset(
         pd.DataFrame(
             {
@@ -116,12 +128,23 @@ def test_minimum_valid_quantiles(minimum: int, expected_means: list[float], expe
         )
     )
 
+    # Act
     result = QuantileMomentsAdder(min_valid_quantiles=minimum).transform(predictions)
 
-    np.testing.assert_allclose(result.data["forecast_mean"], expected_means)
+    # Assert
+    np.testing.assert_allclose(result.forecast_mean_series, expected_means)
     np.testing.assert_allclose(result.standard_deviation_series, expected_stdevs)
 
 
 def test_minimum_valid_quantiles_rejects_one_point() -> None:
-    with pytest.raises(ValueError, match="min_valid_quantiles must be at least 2"):
-        QuantileMomentsAdder(min_valid_quantiles=1)
+    # Arrange
+    minimum = 1
+
+    # Act / Assert
+    with pytest.raises(ValidationError) as exc_info:
+        QuantileMomentsAdder(min_valid_quantiles=minimum)
+
+    error = exc_info.value.errors()[0]
+    assert error["loc"] == ("min_valid_quantiles",)
+    assert error["type"] == "greater_than_equal"
+    assert error["ctx"] == {"ge": 2}
