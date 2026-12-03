@@ -230,6 +230,33 @@ print(f"Forecast rows: {len(forecast.data)}  quantiles: {forecast.quantiles}")
 # {doc}`API reference </api/foundation_models>` for the protocol.
 
 # %% [markdown]
+# ## Set the context and horizon window
+#
+# The window comes from the checkpoint: the small model reads 60 days of history and forecasts
+# 7 days. Override either one with `Chronos2HyperParams`. A window must be a whole number of
+# 4-hour output patches (16 samples at 15 minutes) and cannot exceed the checkpoint maximum.
+# A static-shape checkpoint (`CheckpointVariant.STATIC`) freezes both windows, so it accepts only
+# its own sizes.
+
+# %%
+from openstef_foundation_models.models.forecasting import Chronos2HyperParams
+
+short_context_workflow = create_forecasting_workflow(
+    ForecastingWorkflowConfig(
+        checkpoint=Chronos2.SMALL.checkpoint(),
+        quantiles=[Q(0.5)],
+        horizons=[HORIZON],
+        target_column="load",
+        selected_features=Include("load"),
+        chronos2_hyperparams=Chronos2HyperParams(context_length=timedelta(days=14)),
+        backend=OnnxBackendConfig(providers=[CpuProvider()]),
+    ),
+)
+short_context_forecast = short_context_workflow.predict(demo_window, forecast_start=demo_origins[0])
+print(f"Forecast rows with a 14-day context: {len(short_context_forecast.data)}")
+
+
+# %% [markdown]
 # ## Batch many windows
 #
 # A foundation model forecasts many windows in a single backend call. Instead of calling

@@ -86,8 +86,11 @@ logger = setup_notebook_logging(
 # `Selector` that picks the target and covariates, the forecaster, and a `QuantileSorter`).
 
 # %%
+from datetime import timedelta
+
 from openstef_core.types import LeadTime, Q
 from openstef_foundation_models.models import Chronos2
+from openstef_foundation_models.models.forecasting import Chronos2HyperParams
 from openstef_foundation_models.presets.forecasting_workflow import (
     ForecastingWorkflowConfig,
     create_forecasting_workflow,
@@ -103,14 +106,15 @@ workflow = create_forecasting_workflow(
         quantiles=[Q(0.3), Q(0.5), Q(0.7)],
         horizons=[HORIZON],
         target_column="load",
-        # Keep the target plus the three known-future weather covariates; every
-        # kept non-target column is forwarded to Chronos-2 as a covariate.
         selected_features=Include(
             "load",
             "shortwave_radiation",
             "wind_speed_80m",
             "temperature_2m",
         ),
+        # The checkpoint reads 60 days of history by default. A 14-day window is enough
+        # for this demo and costs less compute. It must be a whole number of 4-hour patches.
+        chronos2_hyperparams=Chronos2HyperParams(context_length=timedelta(days=14)),
     )
 )
 
