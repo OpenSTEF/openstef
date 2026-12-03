@@ -137,11 +137,28 @@ three dimensions. Each dimension answers a different operational question:
   and model drift mean that aggregate metrics can hide periods of poor performance.
 
 **Configurable metrics.** Metrics are supplied as provider objects. BEAM includes
-providers such as ``RMAEProvider`` (Relative Mean Absolute Error) and ``RCRPSProvider``
-(Relative Continuous Ranked Probability Score) for probabilistic evaluation. Interval
-metrics such as ``RCSProvider`` and
-``RIQDProvider`` help assess quantile calibration and sharpness for symmetric
-quantile ranges. You can implement custom providers to add domain-specific metrics.
+providers for both deterministic and probabilistic evaluation:
+
+.. list-table:: Built-in Metric Providers
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Provider
+     - Description
+   * - ``RMAEProvider``
+     - Relative Mean Absolute Error, normalized by mean absolute actuals.
+   * - ``RMSEProvider``
+     - Root Mean Squared Error. Penalizes large errors more heavily than MAE.
+   * - ``RRMSEProvider``
+     - Relative RMSE, normalized by quantile-based range for cross-scale comparison.
+   * - ``RCRPSProvider``
+     - Relative Continuous Ranked Probability Score for probabilistic evaluation.
+   * - ``RCSProvider``
+     - Interval coverage score for quantile calibration assessment.
+   * - ``RIQDProvider``
+     - Interval sharpness metric for symmetric quantile ranges.
+
+You can implement custom providers to add domain-specific metrics.
 
 .. code-block:: python
 
@@ -150,6 +167,7 @@ quantile ranges. You can implement custom providers to add domain-specific metri
        RCRPSProvider,
        RCSProvider,
        RMAEProvider,
+       RMSEProvider,
        RIQDProvider,
    )
 
@@ -158,12 +176,14 @@ quantile ranges. You can implement custom providers to add domain-specific metri
        quantiles=forecaster.quantiles,
        window_metric_providers=[
            RMAEProvider(),
+           RMSEProvider(),
            RCRPSProvider(),
            RCSProvider(),
            RIQDProvider(),
        ],
        global_metric_providers=[
            RMAEProvider(),
+           RMSEProvider(),
            RCRPSProvider(),
            RCSProvider(),
            RIQDProvider(),

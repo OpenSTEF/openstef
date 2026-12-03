@@ -996,16 +996,47 @@ model might only outperform at short lead times.</p></li>
 and model drift mean that aggregate metrics can hide periods of poor performance.</p></li>
 </ul>
 <p><strong>Configurable metrics.</strong> Metrics are supplied as provider objects. BEAM includes
-providers such as <code class="docutils literal notranslate"><span class="pre">RMAEProvider</span></code> (Relative Mean Absolute Error) and <code class="docutils literal notranslate"><span class="pre">RCRPSProvider</span></code>
-(Relative Continuous Ranked Probability Score) for probabilistic evaluation. Interval
-metrics such as <code class="docutils literal notranslate"><span class="pre">RCSProvider</span></code> and
-<code class="docutils literal notranslate"><span class="pre">RIQDProvider</span></code> help assess quantile calibration and sharpness for symmetric
-quantile ranges. You can implement custom providers to add domain-specific metrics.</p>
+providers for both deterministic and probabilistic evaluation:</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id2">
+<caption><span class="caption-text">Built-in Metric Providers</span><a class="headerlink" href="#id2" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Provider</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RMAEProvider</span></code></p></td>
+<td><p>Relative Mean Absolute Error, normalized by mean absolute actuals.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RMSEProvider</span></code></p></td>
+<td><p>Root Mean Squared Error. Penalizes large errors more heavily than MAE.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RRMSEProvider</span></code></p></td>
+<td><p>Relative RMSE, normalized by quantile-based range for cross-scale comparison.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RCRPSProvider</span></code></p></td>
+<td><p>Relative Continuous Ranked Probability Score for probabilistic evaluation.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RCSProvider</span></code></p></td>
+<td><p>Interval coverage score for quantile calibration assessment.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RIQDProvider</span></code></p></td>
+<td><p>Interval sharpness metric for symmetric quantile ranges.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>You can implement custom providers to add domain-specific metrics.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">openstef_beam.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">EvaluationConfig</span><span class="p">,</span> <span class="n">EvaluationPipeline</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_beam.evaluation.metric_providers</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">RCRPSProvider</span><span class="p">,</span>
     <span class="n">RCSProvider</span><span class="p">,</span>
     <span class="n">RMAEProvider</span><span class="p">,</span>
+    <span class="n">RMSEProvider</span><span class="p">,</span>
     <span class="n">RIQDProvider</span><span class="p">,</span>
 <span class="p">)</span>
 
@@ -1014,12 +1045,14 @@ quantile ranges. You can implement custom providers to add domain-specific metri
     <span class="n">quantiles</span><span class="o">=</span><span class="n">forecaster</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
     <span class="n">window_metric_providers</span><span class="o">=</span><span class="p">[</span>
         <span class="n">RMAEProvider</span><span class="p">(),</span>
+        <span class="n">RMSEProvider</span><span class="p">(),</span>
         <span class="n">RCRPSProvider</span><span class="p">(),</span>
         <span class="n">RCSProvider</span><span class="p">(),</span>
         <span class="n">RIQDProvider</span><span class="p">(),</span>
     <span class="p">],</span>
     <span class="n">global_metric_providers</span><span class="o">=</span><span class="p">[</span>
         <span class="n">RMAEProvider</span><span class="p">(),</span>
+        <span class="n">RMSEProvider</span><span class="p">(),</span>
         <span class="n">RCRPSProvider</span><span class="p">(),</span>
         <span class="n">RCSProvider</span><span class="p">(),</span>
         <span class="n">RIQDProvider</span><span class="p">(),</span>
@@ -1035,8 +1068,8 @@ metrics that can be inspected programmatically or passed to the analysis stage.<
 <p>The <a class="reference internal" href="../../api/generated/openstef_beam.analysis.AnalysisPipeline.html#openstef_beam.analysis.AnalysisPipeline" title="openstef_beam.analysis.analysis_pipeline.AnalysisPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">AnalysisPipeline</span></code></a> transforms
 evaluation reports into HTML visualizations. It operates at configurable aggregation
 levels:</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id2">
-<caption><span class="caption-text">Aggregation Levels</span><a class="headerlink" href="#id2" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id3">
+<caption><span class="caption-text">Aggregation Levels</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 30.0%" />
 <col style="width: 70.0%" />
