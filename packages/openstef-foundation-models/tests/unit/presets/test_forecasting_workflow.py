@@ -178,7 +178,7 @@ def test_missing_backend_raises() -> None:
 def test_invalid_backend_config_is_rejected() -> None:
     """An object that is not an InferenceBackend must not pass validation."""
     with pytest.raises(ValidationError):
-        ForecastingWorkflowConfig(backend=object())  # type: ignore[arg-type]
+        ForecastingWorkflowConfig.model_validate({"backend": object()})
 
 
 def test_default_backend_is_built_from_checkpoint(
