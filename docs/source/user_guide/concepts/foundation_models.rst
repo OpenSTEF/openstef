@@ -75,6 +75,40 @@ behind the same :class:`~openstef_models.models.forecasting.forecaster.Forecaste
 as every other OpenSTEF model, so it plugs into the same workflows and backtesting. Chronos-2
 is the first model family in the package; others can be added behind the same interface.
 
+Pluggable inference backends
+----------------------------
+
+The default backend runs the checkpoint locally with ONNX Runtime. That is not a
+hard requirement of the workflow: :class:`~openstef_foundation_models.presets.forecasting_workflow.ForecastingWorkflowConfig`
+keeps a serializable ``backend`` configuration (an :class:`~openstef_foundation_models.presets.forecasting_workflow.OnnxBackendConfig`),
+and :func:`~openstef_foundation_models.presets.forecasting_workflow.create_forecasting_workflow`
+accepts a ready :class:`~openstef_foundation_models.inference.backend.InferenceBackend`.
+This lets a deployment use a remote runtime such as KServe without copying or
+modifying the preset:
+
+.. code-block:: python
+
+   from openstef_foundation_models.presets import ForecastingWorkflowConfig, create_forecasting_workflow
+
+   config = ForecastingWorkflowConfig(backend=None)
+   workflow = create_forecasting_workflow(config, backend=my_kserve_backend)
+
+An explicitly passed backend takes precedence over ``config.backend``. If both are
+unset, the factory raises a clear error instead of silently building an unexpected
+backend.
+
+For non-default ONNX providers or session options, keep the backend configuration
+on the config and let the factory build it:
+
+.. code-block:: python
+
+   from openstef_foundation_models.presets import ForecastingWorkflowConfig, OnnxBackendConfig
+
+   config = ForecastingWorkflowConfig(backend=OnnxBackendConfig(providers=[...]))
+
+The config remains YAML/JSON-serializable; the ready backend object is only passed
+at factory time and is never part of the serialized config.
+
 .. note::
 
    For the trainable models this sits alongside, see :doc:`models`. To compare a foundation

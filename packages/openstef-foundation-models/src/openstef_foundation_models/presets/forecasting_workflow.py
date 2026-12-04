@@ -54,6 +54,11 @@ class OnnxBackendConfig(BaseConfig):
     Holds only *how* to run the model (execution providers, session options), not
     *which* weights: the checkpoint is supplied to :meth:`build` by the caller, so
     the same compute settings can run different checkpoints.
+
+    This is a helper for callers that need to construct an ONNX backend with
+    non-default compute settings. It is also the default value of
+    :attr:`ForecastingWorkflowConfig.backend`; the factory builds it only when no
+    ready backend is passed.
     """
 
     kind: Literal["onnx"] = Field(default="onnx", description="Discriminator tag for backend type.")
@@ -108,8 +113,13 @@ class ForecastingWorkflowConfig(BaseConfig):
     Selects a model family and the checkpoint that backs it, the requested
     quantiles and horizons, the target column, and the columns to keep before
     forecasting. Every kept non-target column is treated as a known covariate, so
-    weather forecasts condition the prediction. Compute settings (execution
-    providers, session options) live on the nested :attr:`backend` config.
+    weather forecasts condition the prediction.
+
+    Compute settings live in :attr:`backend`. The field is nullable so a handed-in
+    ready :class:`~openstef_foundation_models.inference.backend.InferenceBackend`
+    can be used without a config-layer backend. When :attr:`backend` is ``None``,
+    :func:`create_forecasting_workflow` requires an explicit ``backend`` argument;
+    when both are set, the explicit backend wins.
     """
 
     model: Literal["chronos2"] = Field(default="chronos2", description="Foundation model family to use.")
@@ -138,9 +148,10 @@ class ForecastingWorkflowConfig(BaseConfig):
         "is forwarded to the model as a known covariate. Must include the target column.",
     )
 
-    backend: BackendConfig = Field(
+    backend: BackendConfig | None = Field(
         default_factory=OnnxBackendConfig,
-        description="Inference backend (compute) configuration: execution providers and session options.",
+        description="Inference backend (compute) configuration. Set to None when passing a ready backend to "
+        "`create_forecasting_workflow`; the explicit backend argument takes precedence.",
     )
 
     chronos2_hyperparams: Chronos2HyperParams = Field(
@@ -156,7 +167,10 @@ class ForecastingWorkflowConfig(BaseConfig):
     )
 
 
-def create_forecasting_workflow(config: ForecastingWorkflowConfig) -> CustomForecastingWorkflow:
+def create_forecasting_workflow(
+    config: ForecastingWorkflowConfig,
+    backend: InferenceBackend | None = None,
+) -> CustomForecastingWorkflow:
     """Build a foundation-model forecasting workflow from a declarative config.
 
     Resolves the checkpoint (lazily importing the inference runtime), composes
@@ -168,13 +182,23 @@ def create_forecasting_workflow(config: ForecastingWorkflowConfig) -> CustomFore
 
     Args:
         config: The workflow configuration.
+        backend: A ready inference backend. When provided it takes precedence over
+            ``config.backend``. When omitted, ``config.backend`` is built from
+            ``config.checkpoint``; if both are unset, this raises ``ValueError``.
 
     Returns:
         A ready-to-use workflow composing the configured backend.
     """
     match config.model:
         case "chronos2":
-            model_backend = config.backend.build(config.checkpoint)
+            model_backend = backend
+            if model_backend is None:
+                if config.backend is None:
+                    raise ValueError(
+                        "No inference backend configured. Pass `backend` to create_forecasting_workflow "
+                        "or set `ForecastingWorkflowConfig.backend`."
+                    )
+                model_backend = config.backend.build(config.checkpoint)
             forecaster = Chronos2Forecaster(
                 backend=model_backend,
                 quantiles=config.quantiles,

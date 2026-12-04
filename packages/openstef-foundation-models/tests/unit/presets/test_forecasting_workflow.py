@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 import openstef_foundation_models.inference.onnx_backend as onnx_module
 from openstef_core.types import LeadTime, Quantile
@@ -119,6 +120,100 @@ def test_create_forecasting_workflow_selects_all_features_by_default(
     selector = workflow.model.preprocessing.transforms[0]
     assert isinstance(selector, Selector)
     assert selector.selection == FeatureSelection.ALL
+
+
+def test_explicit_backend_argument_is_accepted() -> None:
+    """A ready InferenceBackend can be passed as a factory argument."""
+    # Arrange
+    backend = StubBackend(_metadata())
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        backend=None,
+    )
+
+    # Act
+    workflow = create_forecasting_workflow(config, backend=backend)
+
+    # Assert
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.backend is backend
+
+
+def test_explicit_backend_takes_precedence_over_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The factory must not build config.backend when an explicit backend is passed."""
+    # Arrange
+    backend = StubBackend(_metadata())
+
+    def fail_build(_self: OnnxBackendConfig, _checkpoint: object) -> StubBackend:
+        raise AssertionError("config.backend.build() must not run when backend is passed")
+
+    monkeypatch.setattr(OnnxBackendConfig, "build", fail_build)
+    config = ForecastingWorkflowConfig(checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")))
+
+    # Act
+    workflow = create_forecasting_workflow(config, backend=backend)
+
+    # Assert
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.backend is backend
+
+
+def test_missing_backend_raises() -> None:
+    """A config with backend=None and no explicit backend cannot build a workflow."""
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        backend=None,
+    )
+
+    with pytest.raises(ValueError, match="No inference backend configured"):
+        create_forecasting_workflow(config)
+
+
+def test_invalid_backend_config_is_rejected() -> None:
+    """An object that is not an InferenceBackend must not pass validation."""
+    with pytest.raises(ValidationError):
+        ForecastingWorkflowConfig.model_validate({"backend": object()})
+
+
+def test_default_backend_is_built_from_checkpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default config carries an ONNX config that is built at factory time."""
+    # Arrange
+    backend = StubBackend(_metadata())
+    monkeypatch.setattr(OnnxBackendConfig, "build", lambda _self, _checkpoint: backend)
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+    )
+
+    # Act
+    workflow = create_forecasting_workflow(config)
+
+    # Assert
+    assert isinstance(config.backend, OnnxBackendConfig)
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.backend is backend
+
+
+def test_none_backend_round_trips_through_json() -> None:
+    """A serializable config can explicitly carry no config-layer backend."""
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        backend=None,
+    )
+
+    restored = ForecastingWorkflowConfig.model_validate_json(config.model_dump_json())
+
+    assert restored.backend is None
 
 
 def test_onnx_backend_config_build_resolves_checkpoint_and_passes_options(
