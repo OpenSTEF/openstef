@@ -135,7 +135,9 @@ def test_explicit_backend_argument_is_accepted() -> None:
     workflow = create_forecasting_workflow(config, backend=backend)
 
     # Assert
-    forecaster = workflow.model.forecaster
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
     assert isinstance(forecaster, Chronos2Forecaster)
     assert forecaster.backend is backend
 
@@ -155,7 +157,11 @@ def test_explicit_backend_takes_precedence_over_config(monkeypatch: pytest.Monke
     workflow = create_forecasting_workflow(config, backend=backend)
 
     # Assert
-    assert workflow.model.forecaster.backend is backend
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.backend is backend
 
 
 def test_missing_backend_raises() -> None:
@@ -172,7 +178,7 @@ def test_missing_backend_raises() -> None:
 def test_invalid_backend_config_is_rejected() -> None:
     """An object that is not an InferenceBackend must not pass validation."""
     with pytest.raises(ValidationError):
-        ForecastingWorkflowConfig(backend=object())
+        ForecastingWorkflowConfig(backend=object())  # type: ignore[arg-type]
 
 
 def test_default_backend_is_built_from_checkpoint(
@@ -191,7 +197,11 @@ def test_default_backend_is_built_from_checkpoint(
 
     # Assert
     assert isinstance(config.backend, OnnxBackendConfig)
-    assert workflow.model.forecaster.backend is backend
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.backend is backend
 
 
 def test_none_backend_round_trips_through_json() -> None:
