@@ -54,8 +54,9 @@ class Chronos2HyperParams(HyperParams):
     horizon_length: timedelta | None = Field(
         default=None,
         gt=timedelta(0),
-        description="Forecast window length. Defaults to the checkpoint horizon. Lead times must not exceed it. "
-        "Must be a whole number of output patches at the checkpoint resolution.",
+        description="Forecast window length, capping lead times. Defaults to the checkpoint horizon. "
+        "Lead times must not exceed it. Must be a whole number of output patches at the checkpoint resolution. "
+        "A shorter value reduces compute, but predictions can differ from the full-horizon forecast.",
     )
 
 
@@ -85,16 +86,27 @@ class Chronos2Forecaster(Forecaster):
 
     @model_validator(mode="after")
     def _check_checkpoint_compatibility(self) -> Self:
-        """Reject window overrides that the checkpoint cannot run.
+        """Reject window overrides and lead times that the checkpoint cannot serve.
 
         Static-shape checkpoints freeze both windows, so only the checkpoint values are accepted.
-        Dynamic checkpoints accept any whole number of output patches up to the checkpoint maximum.
+        Dynamic checkpoints accept a context that is a whole number of output patches up to the
+        checkpoint maximum, and a horizon up to the checkpoint maximum that covers every lead time.
 
         Raises:
-            ValueError: If a window differs from the frozen size of a static checkpoint, or is not
-                a positive whole number of output patches within the checkpoint maximum.
+            ValueError: If a window is not a whole number of samples, differs from the frozen size of a
+                static checkpoint, or exceeds the checkpoint maximum; if the context or horizon is not a whole
+                number of output patches; or if a lead time exceeds ``horizon_length``.
         """
         metadata = self.backend.metadata
+        resolution = timedelta(minutes=metadata.resolution_minutes)
+        for name, window in (
+            ("context_length", self.hyperparams.context_length),
+            ("horizon_length", self.hyperparams.horizon_length),
+        ):
+            if window is not None and window % resolution:
+                msg = f"{name} must be a whole number of {metadata.resolution_minutes}-minute samples; got {window}."
+                raise ValueError(msg)
+
         for name, steps, limit in (
             ("context_length", self.context_steps, metadata.context_length),
             ("horizon_length", self.horizon_steps, metadata.horizon_length),
@@ -102,12 +114,19 @@ class Chronos2Forecaster(Forecaster):
             if metadata.static_shapes and steps != limit:
                 msg = f"{name} is frozen to {limit} samples by this static-shape checkpoint; got {steps} samples."
                 raise ValueError(msg)
-            if not 0 < steps <= limit or steps % self._patch_size:
-                msg = (
-                    f"{name} must be a positive whole number of {self._patch_size}-sample patches "
-                    f"up to {limit} samples; got {steps} samples."
-                )
+            if not 0 < steps <= limit:
+                msg = f"{name} must be positive and at most {limit} samples; got {steps} samples."
                 raise ValueError(msg)
+
+        for name, steps in (("context_length", self.context_steps), ("horizon_length", self.horizon_steps)):
+            if steps % self._patch_size:
+                msg = f"{name} must be a whole number of {self._patch_size}-sample patches; got {steps} samples."
+                raise ValueError(msg)
+
+        horizon = resolution * self.horizon_steps
+        if self.max_horizon.value > horizon:
+            msg = f"Lead time {self.max_horizon.value} exceeds horizon_length {horizon}."
+            raise ValueError(msg)
         return self
 
     @property

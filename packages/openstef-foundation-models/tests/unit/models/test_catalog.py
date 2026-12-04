@@ -30,9 +30,9 @@ def test_metadata_filename_defaults_alongside_the_weights() -> None:
     assert checkpoint.metadata_filename is None
 
 
-def test_recommended_variant_is_static_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
-    """macOS gets STATIC (so CoreML can engage); other platforms get DYNAMIC."""
+def test_recommended_variant_is_dynamic_on_every_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DYNAMIC is the default everywhere; STATIC is an explicit opt-in, even on macOS."""
     monkeypatch.setattr("platform.system", lambda: "Darwin")
-    assert CheckpointVariant.recommended() is CheckpointVariant.STATIC
+    assert CheckpointVariant.recommended() is CheckpointVariant.DYNAMIC
     monkeypatch.setattr("platform.system", lambda: "Linux")
     assert CheckpointVariant.recommended() is CheckpointVariant.DYNAMIC

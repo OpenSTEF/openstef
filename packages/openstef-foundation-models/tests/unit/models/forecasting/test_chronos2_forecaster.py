@@ -184,20 +184,16 @@ def test_predict_horizon_is_capped_to_requested_lead_time(forecaster: Chronos2Fo
     assert len(result.data) == 9
 
 
-def test_predict_horizon_is_capped_to_model_horizon_length(backend: RecordingBackend) -> None:
-    """A requested horizon longer than the model's frozen horizon is clipped."""
-    # Arrange: model emits 32 steps; ask for PT24H (97 steps) at 15 min
-    forecaster = Chronos2Forecaster(
-        backend=backend,
-        quantiles=[Quantile(0.5)],
-        horizons=[LeadTime.from_string("PT24H")],
-    )
-
-    # Act
-    result = forecaster.predict(_make_input(periods=200, forecast_offset=100))
-
-    # Assert: clipped to the model's horizon_length
-    assert len(result.data) == backend.metadata.horizon_length
+def test_predict_rejects_lead_time_beyond_model_horizon_length(backend: RecordingBackend) -> None:
+    """A lead time longer than the model's horizon window fails at construction instead of being clipped."""
+    # Arrange: model horizon is 32 steps (8 h); the lead time PT24H is 96 steps
+    # Act / Assert
+    with pytest.raises(ValueError, match="exceeds horizon_length"):
+        Chronos2Forecaster(
+            backend=backend,
+            quantiles=[Quantile(0.5)],
+            horizons=[LeadTime.from_string("PT24H")],
+        )
 
 
 def test_predict_resamples_native_quantiles_onto_requested_grid(forecaster: Chronos2Forecaster) -> None:
@@ -557,15 +553,15 @@ def test_context_override_sets_context_steps_and_model_context_width(backend: Re
     assert backend.last_inputs["attention_mask"].shape == (1, 32)
 
 
-def test_horizon_override_sets_horizon_steps_and_future_covariate_width(backend: RecordingBackend) -> None:
-    """A 4-hour horizon override becomes 16 steps and sets the model's future width."""
+def test_horizon_override_sets_future_width_to_horizon_steps(backend: RecordingBackend) -> None:
+    """A dynamic checkpoint receives a future axis of the horizon override, so shorter horizons save compute."""
     # Arrange
     forecaster = _forecaster_with_window(backend, horizon_length=timedelta(hours=4))
 
     # Act
     forecaster.predict(_make_input())
 
-    # Assert
+    # Assert: 4 hours is 16 samples; the future covariates and mask follow it
     assert forecaster.horizon_steps == 16
     assert backend.last_inputs is not None
     assert backend.last_inputs["future_covariates"].shape == (1, 16)
@@ -577,8 +573,13 @@ def test_horizon_override_sets_horizon_steps_and_future_covariate_width(backend:
     [
         pytest.param({"context_length": timedelta(hours=1)}, "context_length must be", id="context_not_whole_patches"),
         pytest.param({"context_length": timedelta(hours=20)}, "context_length must be", id="context_above_max"),
-        pytest.param({"context_length": timedelta(minutes=5)}, "context_length must be", id="context_below_one_sample"),
-        pytest.param({"horizon_length": timedelta(hours=1)}, "horizon_length must be", id="horizon_not_whole_patches"),
+        pytest.param(
+            {"context_length": timedelta(minutes=20)}, "context_length must be", id="context_not_whole_samples"
+        ),
+        pytest.param(
+            {"horizon_length": timedelta(minutes=20)}, "horizon_length must be", id="horizon_not_whole_samples"
+        ),
+        pytest.param({"horizon_length": timedelta(hours=5)}, "horizon_length must be", id="horizon_not_whole_patches"),
         pytest.param({"horizon_length": timedelta(hours=10)}, "horizon_length must be", id="horizon_above_max"),
     ],
 )
@@ -589,6 +590,18 @@ def test_forecaster_rejects_window_overrides_outside_checkpoint_limits(
     # Act / Assert
     with pytest.raises(ValueError, match=message):
         _forecaster_with_window(backend, **window)
+
+
+def test_forecaster_rejects_lead_time_above_horizon_length_override(backend: RecordingBackend) -> None:
+    """A horizon override shorter than a configured lead time fails at construction."""
+    # Act / Assert
+    with pytest.raises(ValueError, match="exceeds horizon_length"):
+        Chronos2Forecaster(
+            backend=backend,
+            hyperparams=Chronos2HyperParams(horizon_length=timedelta(hours=4)),
+            quantiles=[Quantile(0.5)],
+            horizons=[LeadTime.from_string("PT6H")],
+        )
 
 
 def test_static_checkpoint_rejects_window_overrides_that_differ_from_frozen_shapes(
