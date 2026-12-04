@@ -159,7 +159,8 @@ workflow = create_forecasting_workflow(
         # No `backend` override: the default provider policy reads the checkpoint
         # metadata (precision, static shapes) and the host to pick a performant
         # chain automatically. To force a chain, build it with
-        # `OnnxBackendConfig(...).build(checkpoint)` and pass the resulting backend.
+        # `OnnxBackendConfig(...).build(checkpoint)` and pass the resulting
+        # backend as the `backend=` argument to `create_forecasting_workflow`.
     )
 )
 

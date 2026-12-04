@@ -5,7 +5,6 @@
 """Unit tests for the foundation-model forecasting preset and factory."""
 
 import importlib
-import warnings
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -123,22 +122,51 @@ def test_create_forecasting_workflow_selects_all_features_by_default(
     assert selector.selection == FeatureSelection.ALL
 
 
-def test_existing_backend_instance_is_accepted() -> None:
-    """A ready InferenceBackend can be passed without a config wrapper."""
+def test_explicit_backend_argument_is_accepted() -> None:
+    """A ready InferenceBackend can be passed as a factory argument."""
     # Arrange
     backend = StubBackend(_metadata())
     config = ForecastingWorkflowConfig(
         checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
-        backend=backend,
+        backend=None,
     )
 
     # Act
-    workflow = create_forecasting_workflow(config)
+    workflow = create_forecasting_workflow(config, backend=backend)
 
     # Assert
     forecaster = workflow.model.forecaster
     assert isinstance(forecaster, Chronos2Forecaster)
     assert forecaster.backend is backend
+
+
+def test_explicit_backend_takes_precedence_over_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The factory must not build config.backend when an explicit backend is passed."""
+    # Arrange
+    backend = StubBackend(_metadata())
+
+    def fail_build(_self: OnnxBackendConfig, _checkpoint: object) -> StubBackend:
+        raise AssertionError("config.backend.build() must not run when backend is passed")
+
+    monkeypatch.setattr(OnnxBackendConfig, "build", fail_build)
+    config = ForecastingWorkflowConfig(checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")))
+
+    # Act
+    workflow = create_forecasting_workflow(config, backend=backend)
+
+    # Assert
+    assert workflow.model.forecaster.backend is backend
+
+
+def test_missing_backend_raises() -> None:
+    """A config with backend=None and no explicit backend cannot build a workflow."""
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        backend=None,
+    )
+
+    with pytest.raises(ValueError, match="No inference backend configured"):
+        create_forecasting_workflow(config)
 
 
 def test_invalid_backend_config_is_rejected() -> None:
@@ -147,10 +175,10 @@ def test_invalid_backend_config_is_rejected() -> None:
         ForecastingWorkflowConfig(backend=object())
 
 
-def test_default_backend_is_none_and_built_from_checkpoint(
+def test_default_backend_is_built_from_checkpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The default config leaves backend unset and builds ONNX at factory time."""
+    """The default config carries an ONNX config that is built at factory time."""
     # Arrange
     backend = StubBackend(_metadata())
     monkeypatch.setattr(OnnxBackendConfig, "build", lambda _self, _checkpoint: backend)
@@ -162,17 +190,20 @@ def test_default_backend_is_none_and_built_from_checkpoint(
     workflow = create_forecasting_workflow(config)
 
     # Assert
-    assert config.backend is None
+    assert isinstance(config.backend, OnnxBackendConfig)
     assert workflow.model.forecaster.backend is backend
 
 
-def test_backend_field_has_a_json_schema() -> None:
-    """Ready backend objects still appear in generated configuration schemas."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        schema = ForecastingWorkflowConfig.model_json_schema()
+def test_none_backend_round_trips_through_json() -> None:
+    """A serializable config can explicitly carry no config-layer backend."""
+    config = ForecastingWorkflowConfig(
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        backend=None,
+    )
 
-    assert schema["properties"]["backend"]["type"] == ["object", "null"]
+    restored = ForecastingWorkflowConfig.model_validate_json(config.model_dump_json())
+
+    assert restored.backend is None
 
 
 def test_onnx_backend_config_build_resolves_checkpoint_and_passes_options(

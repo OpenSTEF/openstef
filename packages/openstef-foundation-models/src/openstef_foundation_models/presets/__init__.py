@@ -9,12 +9,14 @@ when a backend config is built, not when these presets are imported.
 """
 
 from openstef_foundation_models.presets.forecasting_workflow import (
+    BackendConfig,
     ForecastingWorkflowConfig,
     OnnxBackendConfig,
     create_forecasting_workflow,
 )
 
 __all__ = [
+    "BackendConfig",
     "ForecastingWorkflowConfig",
     "OnnxBackendConfig",
     "create_forecasting_workflow",

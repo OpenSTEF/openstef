@@ -79,34 +79,35 @@ Pluggable inference backends
 ----------------------------
 
 The default backend runs the checkpoint locally with ONNX Runtime. That is not a
-hard requirement of the workflow: the ``backend`` field accepts a ready
-:class:`~openstef_foundation_models.inference.backend.InferenceBackend`. When it is
-left as ``None``, the workflow builds the default ONNX backend from ``checkpoint``.
+hard requirement of the workflow: :class:`~openstef_foundation_models.presets.forecasting_workflow.ForecastingWorkflowConfig`
+keeps a serializable ``backend`` configuration (an :class:`~openstef_foundation_models.presets.forecasting_workflow.OnnxBackendConfig`),
+and :func:`~openstef_foundation_models.presets.forecasting_workflow.create_forecasting_workflow`
+accepts a ready :class:`~openstef_foundation_models.inference.backend.InferenceBackend`.
 This lets a deployment use a remote runtime such as KServe without copying or
 modifying the preset:
 
 .. code-block:: python
 
-   from openstef_foundation_models.presets import ForecastingWorkflowConfig
+   from openstef_foundation_models.presets import ForecastingWorkflowConfig, create_forecasting_workflow
 
-   config = ForecastingWorkflowConfig(backend=my_kserve_backend)
+   config = ForecastingWorkflowConfig(backend=None)
+   workflow = create_forecasting_workflow(config, backend=my_kserve_backend)
 
-For non-default ONNX providers or session options, build the backend with
-:class:`~openstef_foundation_models.presets.forecasting_workflow.OnnxBackendConfig`
-and pass the result in:
+An explicitly passed backend takes precedence over ``config.backend``. If both are
+unset, the factory raises a clear error instead of silently building an unexpected
+backend.
+
+For non-default ONNX providers or session options, keep the backend configuration
+on the config and let the factory build it:
 
 .. code-block:: python
 
    from openstef_foundation_models.presets import ForecastingWorkflowConfig, OnnxBackendConfig
 
-   backend = OnnxBackendConfig(providers=[...]).build(checkpoint)
-   config = ForecastingWorkflowConfig(checkpoint=checkpoint, backend=backend)
+   config = ForecastingWorkflowConfig(backend=OnnxBackendConfig(providers=[...]))
 
-.. note::
-
-   A ready backend is a Python object and is not represented in YAML/JSON. Leave
-   ``backend`` unset to keep a config serializable; the default ONNX backend is
-   then built at factory time.
+The config remains YAML/JSON-serializable; the ready backend object is only passed
+at factory time and is never part of the serialized config.
 
 .. note::
 
