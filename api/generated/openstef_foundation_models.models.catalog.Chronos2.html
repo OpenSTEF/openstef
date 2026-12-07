@@ -1324,7 +1324,7 @@
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>variant</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html#openstef_foundation_models.models.CheckpointVariant" title="openstef_foundation_models.models.catalog.CheckpointVariant"><code class="xref py py-class docutils literal notranslate"><span class="pre">CheckpointVariant</span></code></a></span>) – Which published ONNX variant to load. Defaults to the
 portable dynamic-shape build; pass <code class="xref py py-attr docutils literal notranslate"><span class="pre">CheckpointVariant.STATIC</span></code>
-(or <code class="xref py py-meth docutils literal notranslate"><span class="pre">CheckpointVariant.recommended()</span></code>) on macOS for CoreML.</p></li>
+on macOS to run on CoreML when the window matches the frozen size.</p></li>
 <li><p><strong>revision</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a> | <span class="highlight sphinx_autodoc_typehints-value"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="kc"><span class="pre">None</span></span></code></a></span></span>) – Git revision (branch, tag, or commit) to download. Defaults
 to <code class="docutils literal notranslate"><span class="pre">None</span></code>, which follows the latest revision. Pin this to a
 trusted immutable commit when checkpoint integrity matters.</p></li>

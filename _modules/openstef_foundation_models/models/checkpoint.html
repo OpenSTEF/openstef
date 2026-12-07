@@ -861,7 +861,14 @@ window.runMermaid = runMermaid;</script>
     <span class="p">)</span>
     <span class="n">horizon_patches</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Number of output patches the model emits (frozen horizon).&quot;</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Number of output patches the exported graph emits. On a static checkpoint this is the frozen &quot;</span>
+        <span class="s2">&quot;horizon; on a dynamic one it is the export horizon, not the maximum (see max_horizon_patches).&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">max_horizon_patches</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Largest number of output patches a dynamic graph accepts at runtime, or None when the &quot;</span>
+        <span class="s2">&quot;horizon is fixed to horizon_patches.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">resolution_minutes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
@@ -894,7 +901,16 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        Returns:</span>
 <span class="sd">            ``output_patch_size * horizon_patches``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_patch_size</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_patches</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_patch_size</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_patches</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">max_horizon_length</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Largest number of forecast timesteps the model accepts.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``output_patch_size * max_horizon_patches``, falling back to ``horizon_length`` when unset.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_patch_size</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">max_horizon_patches</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_patches</span><span class="p">)</span></div>
 
 
 

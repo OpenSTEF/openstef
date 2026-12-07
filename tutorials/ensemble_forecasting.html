@@ -669,19 +669,19 @@ Combiner:       lgbm
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:47,717][WARNING] No aggregation functions specified. Skipping fit.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:37,160][WARNING] No aggregation functions specified. Skipping fit.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:47,717][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:37,161][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:47,845][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:37,286][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:47,975][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:37,415][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:48,426][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:37,862][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Ensemble trained successfully
@@ -689,7 +689,7 @@ Combiner:       lgbm
 Per-model validation R2:
   lgbm        : 0.8033
   gblinear    : 0.8155
-  ensemble    : 0.8345
+  ensemble    : 0.8348
 </pre></div>
 </div>
 </div>
@@ -707,10 +707,10 @@ Per-model validation R2:
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:50,512][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:39,984][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:50,603][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:40,072][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Forecast rows: 672
@@ -786,7 +786,7 @@ individually and compare their forecasts.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/c00686bb20f68e924f5f7dd201ff87d4e0ba61c79ed45561922b8d93845e48c5.png" src="../_images/c00686bb20f68e924f5f7dd201ff87d4e0ba61c79ed45561922b8d93845e48c5.png" />
+<img alt="../_images/766a211e7fc3ded69de64d4741e0bd92395d32de0f587616b7b9fab7674d4ce5.png" src="../_images/766a211e7fc3ded69de64d4741e0bd92395d32de0f587616b7b9fab7674d4ce5.png" />
 </div>
 </div>
 </section>
@@ -820,8 +820,8 @@ assigned to each model during forecasting.</p></li>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Combiner feature importances (per quantile):
           quantile_P50  quantile_P10  quantile_P90
-gblinear      0.498333      0.498333      0.483333
-lgbm          0.501667      0.501667      0.516667
+lgbm               0.5      0.501667      0.516667
+gblinear           0.5      0.498333      0.483333
 </pre></div>
 </div>
 </div>
@@ -862,13 +862,13 @@ the combiner assigns to each model at each point in time during forecasting.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:56,178][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:45,560][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:37:56,269][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:37:45,648][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<img alt="../_images/3519955819cb3574448652cb1837b546254b625d5e313b07c68164ce0b8702f5.png" src="../_images/3519955819cb3574448652cb1837b546254b625d5e313b07c68164ce0b8702f5.png" />
+<img alt="../_images/054de255cc7cb3b9a376f1fb33ca1e9e4ae9b8d1fc24859d59915b83c5aea4c2.png" src="../_images/054de255cc7cb3b9a376f1fb33ca1e9e4ae9b8d1fc24859d59915b83c5aea4c2.png" />
 </div>
 </div>
 <p>The stacked area chart reveals <em>when</em> the combiner trusts each model.

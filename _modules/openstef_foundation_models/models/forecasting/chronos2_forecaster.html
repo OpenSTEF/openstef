@@ -819,11 +819,12 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">:attr:`is_fitted` is always ``True`` once a backend is attached.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">override</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">Self</span><span class="p">,</span> <span class="n">override</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">model_validator</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.datasets.validated_datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForecastDataset</span><span class="p">,</span> <span class="n">ForecastInputDataset</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.mixins.predictor</span><span class="w"> </span><span class="kn">import</span> <span class="n">BatchResult</span><span class="p">,</span> <span class="n">HyperParams</span>
@@ -837,10 +838,16 @@ window.runMermaid = runMermaid;</script>
 <span class="k">class</span><span class="w"> </span><span class="nc">Chronos2HyperParams</span><span class="p">(</span><span class="n">HyperParams</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Hyperparameters for :class:`Chronos2Forecaster`.</span>
 
-<span class="sd">    Chronos-2 is a pretrained zero-shot model, so it exposes no trainable or</span>
-<span class="sd">    tunable hyperparameters. The class exists to satisfy the forecaster contract</span>
-<span class="sd">    and to host future inference-time knobs.</span>
-<span class="sd">    &quot;&quot;&quot;</span></div>
+<span class="sd">    The checkpoint is pretrained and zero-shot, so the only setting is the context window. The forecast</span>
+<span class="sd">    window follows the lead times.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">context_length</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">gt</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;History length before the forecast start. Defaults to the checkpoint context. &quot;</span>
+        <span class="s2">&quot;Must be a whole number of output patches at the checkpoint resolution.&quot;</span><span class="p">,</span>
+    <span class="p">)</span></div>
 
 
 
@@ -863,12 +870,91 @@ window.runMermaid = runMermaid;</script>
     <span class="p">)</span>
     <span class="n">hyperparams</span><span class="p">:</span> <span class="n">Chronos2HyperParams</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default_factory</span><span class="o">=</span><span class="n">Chronos2HyperParams</span><span class="p">,</span>
-        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Inference hyperparameters (none are tunable for Chronos-2).&quot;</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Inference hyperparameters: optional context window override.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">supports_batching</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
         <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Chronos-2 runs a whole batch of series in a single backend call.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
+
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_checkpoint_compatibility</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Reject context overrides and lead times that the checkpoint cannot serve.</span>
+
+<span class="sd">        Static-shape checkpoints freeze both windows, so the context must match the checkpoint and every lead</span>
+<span class="sd">        time must be shorter than the frozen horizon. Dynamic checkpoints derive the horizon from the lead times</span>
+<span class="sd">        and reject any lead time whose horizon exceeds the checkpoint maximum.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: If the context is not a whole number of samples, differs from the frozen size of a</span>
+<span class="sd">                static checkpoint, or exceeds the checkpoint maximum; if the context is not a whole number of</span>
+<span class="sd">                output patches; if a lead time is not a whole number of samples; if a lead time is not strictly</span>
+<span class="sd">                shorter than a static checkpoint horizon; or if a lead time needs a horizon above the checkpoint</span>
+<span class="sd">                maximum.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">metadata</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span>
+        <span class="n">resolution</span> <span class="o">=</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="n">metadata</span><span class="o">.</span><span class="n">resolution_minutes</span><span class="p">)</span>
+        <span class="n">context</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hyperparams</span><span class="o">.</span><span class="n">context_length</span>
+        <span class="k">if</span> <span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">context</span> <span class="o">%</span> <span class="n">resolution</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;context_length must be a whole number of </span><span class="si">{</span><span class="n">metadata</span><span class="o">.</span><span class="n">resolution_minutes</span><span class="si">}</span><span class="s2">-minute samples; got </span><span class="si">{</span><span class="n">context</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+        <span class="n">context_steps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">context_steps</span>
+        <span class="k">if</span> <span class="n">metadata</span><span class="o">.</span><span class="n">static_shapes</span> <span class="ow">and</span> <span class="n">context_steps</span> <span class="o">!=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;context_length is frozen to </span><span class="si">{</span><span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span><span class="si">}</span><span class="s2"> samples by this static-shape checkpoint; &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;got </span><span class="si">{</span><span class="n">context_steps</span><span class="si">}</span><span class="s2"> samples.&quot;</span>
+            <span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">context_steps</span> <span class="o">&lt;=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;context_length must be positive and at most </span><span class="si">{</span><span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span><span class="si">}</span><span class="s2"> samples; got </span><span class="si">{</span><span class="n">context_steps</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">context_steps</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_patch_size</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;context_length must be a whole number of </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_patch_size</span><span class="si">}</span><span class="s2">-sample patches; got </span><span class="si">{</span><span class="n">context_steps</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+
+        <span class="n">lead</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_horizon</span><span class="o">.</span><span class="n">value</span>
+        <span class="k">if</span> <span class="n">lead</span> <span class="o">%</span> <span class="n">resolution</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Lead time </span><span class="si">{</span><span class="n">lead</span><span class="si">}</span><span class="s2"> must be a whole number of </span><span class="si">{</span><span class="n">metadata</span><span class="o">.</span><span class="n">resolution_minutes</span><span class="si">}</span><span class="s2">-minute samples.&quot;</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+        <span class="n">horizon</span> <span class="o">=</span> <span class="n">resolution</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_steps</span>
+        <span class="k">if</span> <span class="n">metadata</span><span class="o">.</span><span class="n">static_shapes</span> <span class="ow">and</span> <span class="n">lead</span> <span class="o">&gt;=</span> <span class="n">horizon</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Lead time </span><span class="si">{</span><span class="n">lead</span><span class="si">}</span><span class="s2"> must be shorter than the </span><span class="si">{</span><span class="n">horizon</span><span class="si">}</span><span class="s2"> horizon of this static-shape checkpoint.&quot;</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_steps</span> <span class="o">&gt;</span> <span class="n">metadata</span><span class="o">.</span><span class="n">max_horizon_length</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Lead time </span><span class="si">{</span><span class="n">lead</span><span class="si">}</span><span class="s2"> needs a </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">horizon_steps</span><span class="si">}</span><span class="s2">-sample horizon, above the checkpoint maximum of &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">metadata</span><span class="o">.</span><span class="n">max_horizon_length</span><span class="si">}</span><span class="s2"> samples.&quot;</span>
+            <span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_patch_size</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">output_patch_size</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">context_steps</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Context window in samples at the checkpoint resolution.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">hyperparams</span><span class="o">.</span><span class="n">context_length</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">hyperparams</span><span class="o">.</span><span class="n">context_length</span> <span class="o">//</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">resolution_minutes</span><span class="p">)</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">horizon_steps</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Forecast window in samples at the checkpoint resolution.</span>
+
+<span class="sd">        Static checkpoints always emit their frozen horizon. Dynamic checkpoints emit the smallest whole</span>
+<span class="sd">        number of output patches that is strictly longer than the lead time, so the lead time stays strictly</span>
+<span class="sd">        inside the window (the forecast range is inclusive of the lead time).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">metadata</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span>
+        <span class="k">if</span> <span class="n">metadata</span><span class="o">.</span><span class="n">static_shapes</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">metadata</span><span class="o">.</span><span class="n">horizon_length</span>
+        <span class="n">lead_steps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_horizon</span><span class="o">.</span><span class="n">value</span> <span class="o">//</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="n">metadata</span><span class="o">.</span><span class="n">resolution_minutes</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">lead_steps</span> <span class="o">//</span> <span class="bp">self</span><span class="o">.</span><span class="n">_patch_size</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_patch_size</span>
 
     <span class="nd">@property</span>
     <span class="nd">@override</span>
@@ -967,8 +1053,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            ``group_ids``, ``future_covariates``, ``future_covariates_mask``)</span>
 <span class="sd">            and the output-row index of each series&#39; target row.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">context_length</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">context_length</span>
-        <span class="n">horizon_length</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">horizon_length</span>
+        <span class="n">context_length</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">context_steps</span>
+        <span class="n">horizon_length</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">horizon_steps</span>
         <span class="n">max_covariates</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">max_covariates</span>
 
         <span class="n">matrices</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>

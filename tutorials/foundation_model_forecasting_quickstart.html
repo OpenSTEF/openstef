@@ -540,15 +540,18 @@ session once, and wraps a <code class="docutils literal notranslate"><span class
 <code class="docutils literal notranslate"><span class="pre">Selector</span></code> that picks the target and covariates, the forecaster, and a <code class="docutils literal notranslate"><span class="pre">QuantileSorter</span></code>).</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">LeadTime</span><span class="p">,</span> <span class="n">Q</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">LeadTime</span><span class="p">,</span> <span class="n">Q</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Chronos2</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.forecasting</span><span class="w"> </span><span class="kn">import</span> <span class="n">Chronos2HyperParams</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.presets.forecasting_workflow</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ForecastingWorkflowConfig</span><span class="p">,</span>
     <span class="n">create_forecasting_workflow</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.utils.feature_selection</span><span class="w"> </span><span class="kn">import</span> <span class="n">Include</span>
 
-<span class="n">CHRONOS2_SMALL_REVISION</span> <span class="o">=</span> <span class="s2">&quot;d7743f169215d59270490bfc096bc9454821e8ef&quot;</span>
+<span class="n">CHRONOS2_SMALL_REVISION</span> <span class="o">=</span> <span class="s2">&quot;a34c91b67e90bdf83b74c7632243ae4c6526042b&quot;</span>
 
 <span class="n">HORIZON</span> <span class="o">=</span> <span class="n">LeadTime</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">&quot;P7D&quot;</span><span class="p">)</span>
 
@@ -567,6 +570,9 @@ session once, and wraps a <code class="docutils literal notranslate"><span class
             <span class="s2">&quot;wind_speed_80m&quot;</span><span class="p">,</span>
             <span class="s2">&quot;temperature_2m&quot;</span><span class="p">,</span>
         <span class="p">),</span>
+        <span class="c1"># The checkpoint reads 60 days of history by default. A 14-day window is enough</span>
+        <span class="c1"># for this demo and costs less compute. It must be a whole number of 4-hour patches.</span>
+        <span class="n">chronos2_hyperparams</span><span class="o">=</span><span class="n">Chronos2HyperParams</span><span class="p">(</span><span class="n">context_length</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">14</span><span class="p">)),</span>
     <span class="p">)</span>
 <span class="p">)</span>
 
@@ -577,13 +583,11 @@ session once, and wraps a <code class="docutils literal notranslate"><span class
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2026-12-03 09:38:41.397171252 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at &quot;/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; because filename &quot;5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2026-12-07 12:38:31.604290775 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at &quot;/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; because filename &quot;5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+
+[2026-12-07 12:38:31,752][INFO] DefaultProviderPolicy selected execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39; (precision=fp32, static_shapes=False) on linux.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:38:42,147][INFO] DefaultProviderPolicy selected execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39; (precision=fp32, static_shapes=False) on linux.
-</pre></div>
-</div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-03 09:38:42,431][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:32,045][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>is_fitted: True
@@ -631,7 +635,7 @@ weather as a covariate.</p>
 <section id="forecast">
 <h2>Forecast<a class="headerlink" href="#forecast" title="Link to this heading">#</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">workflow.predict</span></code> selects the target and covariates, runs the ONNX session once,
-and post-processes the output: it slices the model’s frozen horizon to the
+and post-processes the output: it trims the model’s output to the
 requested 7 days and resamples Chronos-2’s native quantile grid onto the
 requested P30 / P50 / P70.</p>
 <div class="cell docutils container">
@@ -645,7 +649,7 @@ requested P30 / P50 / P70.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Forecast rows: 672
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Forecast rows: 673
 Quantiles:     [0.3, 0.5, 0.7]
 </pre></div>
 </div>
@@ -683,37 +687,37 @@ Quantiles:     [0.3, 0.5, 0.7]
   <tbody>
     <tr>
       <th>2024-11-15 00:00:00+00:00</th>
-      <td>333879.03125</td>
-      <td>342650.68750</td>
-      <td>351709.81250</td>
+      <td>333623.87500</td>
+      <td>342118.7500</td>
+      <td>350129.81250</td>
       <td>336666.666667</td>
     </tr>
     <tr>
       <th>2024-11-15 00:15:00+00:00</th>
-      <td>328176.87500</td>
-      <td>336179.78125</td>
-      <td>343998.84375</td>
+      <td>323975.53125</td>
+      <td>333312.8750</td>
+      <td>342338.96875</td>
       <td>340000.000000</td>
     </tr>
     <tr>
       <th>2024-11-15 00:30:00+00:00</th>
-      <td>321083.00000</td>
-      <td>331317.34375</td>
-      <td>339581.93750</td>
+      <td>316398.43750</td>
+      <td>325957.6250</td>
+      <td>334124.31250</td>
       <td>320000.000000</td>
     </tr>
     <tr>
       <th>2024-11-15 00:45:00+00:00</th>
-      <td>318212.25000</td>
-      <td>328051.56250</td>
-      <td>337488.37500</td>
+      <td>309671.37500</td>
+      <td>319660.8750</td>
+      <td>329586.71875</td>
       <td>320000.000000</td>
     </tr>
     <tr>
       <th>2024-11-15 01:00:00+00:00</th>
-      <td>312202.90625</td>
-      <td>322877.06250</td>
-      <td>332967.40625</td>
+      <td>297668.06250</td>
+      <td>307484.6875</td>
+      <td>318350.75000</td>
       <td>313333.333333</td>
     </tr>
   </tbody>
@@ -762,7 +766,7 @@ overlays the actual load against the median forecast with a shaded quantile band
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/00d7ab9c19d0f4168c959ec73042559d7ff1df35eba6935aaa9e89191763dc86.png" src="../_images/00d7ab9c19d0f4168c959ec73042559d7ff1df35eba6935aaa9e89191763dc86.png" />
+<img alt="../_images/8ea7279df7ee69829d2d1d26de600c57f8612d61ef08f4df36f7a780be9328ce.png" src="../_images/8ea7279df7ee69829d2d1d26de600c57f8612d61ef08f4df36f7a780be9328ce.png" />
 </div>
 </div>
 </section>
@@ -835,7 +839,7 @@ different points in time.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/c42395f963f333e2e69cb81b257993f3b95e71391d71178863789797c3a71476.png" src="../_images/c42395f963f333e2e69cb81b257993f3b95e71391d71178863789797c3a71476.png" />
+<img alt="../_images/ab2fbbfd3d0bf0c7d987974862a7b08c44382a6d6965622f55ead59e3da19aba.png" src="../_images/ab2fbbfd3d0bf0c7d987974862a7b08c44382a6d6965622f55ead59e3da19aba.png" />
 </div>
 </div>
 </section>

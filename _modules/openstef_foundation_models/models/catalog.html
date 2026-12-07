@@ -807,10 +807,11 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">Two variants matter when selecting:</span>
 
-<span class="sd">* :attr:`CheckpointVariant.DYNAMIC` — symbolic shapes; runs on every execution</span>
-<span class="sd">  provider and is the portable default.</span>
-<span class="sd">* :attr:`CheckpointVariant.STATIC` — frozen shapes; on macOS this is what lets the</span>
-<span class="sd">  CoreML provider engage in the default fallback chain, so prefer it there.</span>
+<span class="sd">* :attr:`CheckpointVariant.DYNAMIC` — symbolic shapes; accepts any horizon up to the</span>
+<span class="sd">  traced maximum and runs on every execution provider. This is the default.</span>
+<span class="sd">* :attr:`CheckpointVariant.STATIC` — frozen shapes; accepts only the frozen window</span>
+<span class="sd">  size. On macOS it lets the CoreML provider run the model on the GPU, so opt in</span>
+<span class="sd">  there when the window matches and speed matters more than flexibility.</span>
 
 <span class="sd">The module is import-light (pure pydantic config, no inference runtime), so a</span>
 <span class="sd">checkpoint can be selected and a config built without ONNX Runtime installed.</span>
@@ -819,12 +820,12 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">    from openstef_foundation_models.models.catalog import Chronos2, CheckpointVariant</span>
 
-<span class="sd">    checkpoint = Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)</span>
+<span class="sd">    checkpoint = Chronos2.BASE.checkpoint()  # dynamic, the default</span>
+<span class="sd">    static = Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)  # macOS CoreML, fixed window</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">platform</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">StrEnum</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.checkpoint</span><span class="w"> </span><span class="kn">import</span> <span class="n">HubCheckpoint</span>
@@ -855,18 +856,16 @@ window.runMermaid = runMermaid;</script>
 <a class="viewcode-back" href="../../../api/generated/openstef_foundation_models.models.catalog.CheckpointVariant.html#openstef_foundation_models.models.CheckpointVariant.recommended">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">recommended</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CheckpointVariant</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The variant to prefer on the host running this code.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The variant to use unless the caller asks for another.</span>
 
-<span class="sd">        Returns :attr:`STATIC` on macOS, where frozen shapes let the CoreML</span>
-<span class="sd">        provider engage in the default fallback chain, and :attr:`DYNAMIC`</span>
-<span class="sd">        everywhere else. The choice is by platform only — it never imports the</span>
-<span class="sd">        inference runtime — so static is recommended on macOS even when CoreML is</span>
-<span class="sd">        absent, where it simply runs on CPU like the dynamic build.</span>
+<span class="sd">        Always :attr:`DYNAMIC`, so a checkpoint accepts any horizon up to its traced</span>
+<span class="sd">        maximum on every host. :attr:`STATIC` is an explicit opt-in for macOS CoreML</span>
+<span class="sd">        acceleration; it only accepts the frozen window size.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The recommended variant for this host.</span>
+<span class="sd">            The default variant.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">STATIC</span> <span class="k">if</span> <span class="n">platform</span><span class="o">.</span><span class="n">system</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s2">&quot;darwin&quot;</span> <span class="k">else</span> <span class="bp">cls</span><span class="o">.</span><span class="n">DYNAMIC</span></div>
+        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">DYNAMIC</span></div>
 </div>
 
 
@@ -895,7 +894,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        Args:</span>
 <span class="sd">            variant: Which published ONNX variant to load. Defaults to the</span>
 <span class="sd">                portable dynamic-shape build; pass :attr:`CheckpointVariant.STATIC`</span>
-<span class="sd">                (or :meth:`CheckpointVariant.recommended`) on macOS for CoreML.</span>
+<span class="sd">                on macOS to run on CoreML when the window matches the frozen size.</span>
 <span class="sd">            revision: Git revision (branch, tag, or commit) to download. Defaults</span>
 <span class="sd">                to ``None``, which follows the latest revision. Pin this to a</span>
 <span class="sd">                trusted immutable commit when checkpoint integrity matters.</span>
