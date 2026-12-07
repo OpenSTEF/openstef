@@ -230,13 +230,17 @@ print(f"Forecast rows: {len(forecast.data)}  quantiles: {forecast.quantiles}")
 # {doc}`API reference </api/foundation_models>` for the protocol.
 
 # %% [markdown]
-# ## Set the context and horizon window
+# ## Set the context window
 #
-# The window comes from the checkpoint: the small model reads 60 days of history and forecasts
-# 7 days. Override either one with `Chronos2HyperParams`. A window must be a whole number of
+# The context window comes from the checkpoint: the small model reads 60 days of history. Override
+# it with `Chronos2HyperParams(context_length=...)`. The context must be a whole number of
 # 4-hour output patches (16 samples at 15 minutes) and cannot exceed the checkpoint maximum.
-# A static-shape checkpoint (`CheckpointVariant.STATIC`) freezes both windows, so it accepts only
-# its own sizes.
+#
+# The forecast horizon is not a setting. It is derived from your lead times: the smallest whole number
+# of 4-hour patches strictly longer than the lead, so a 2-hour lead runs a 4-hour graph and a 4-hour
+# lead runs an 8-hour graph. Lead times must be whole 15-minute samples and below the checkpoint
+# maximum: 14 days on dynamic checkpoints. A static-shape checkpoint (`CheckpointVariant.STATIC`)
+# freezes both the context and the horizon at 7 days, so it accepts only its own sizes.
 
 # %%
 from openstef_foundation_models.models.forecasting import Chronos2HyperParams

@@ -19,7 +19,7 @@ from openstef_core.datasets.validated_datasets import ForecastInputDataset
 from openstef_core.types import LeadTime, Quantile
 from openstef_foundation_models.inference.onnx_backend import OnnxBackend
 from openstef_foundation_models.models.checkpoint import CheckpointMetadata
-from openstef_foundation_models.models.forecasting import Chronos2Forecaster, Chronos2HyperParams
+from openstef_foundation_models.models.forecasting import Chronos2Forecaster
 
 pytestmark = [pytest.mark.slow, pytest.mark.integration]
 
@@ -158,12 +158,10 @@ def test_chronos2_forecaster_produces_valid_probabilistic_forecast(onnx_backend:
 
 def test_chronos2_forecaster_runs_shorter_horizon_on_dynamic_checkpoint(onnx_backend: OnnxBackend) -> None:
     """A 4 h model window on the dynamic checkpoint serves a 2 h lead time with finite, quantile-ordered output."""
-    # Arrange: horizon_length sets the frozen window (4 h); the 2 h lead time sits strictly inside it.
+    # Arrange: the 2 h lead time derives a 4 h (16-sample) dynamic horizon, which is shorter than the export horizon.
     horizon = LeadTime.from_string("PT2H")
-    hyperparams = Chronos2HyperParams(horizon_length=timedelta(hours=4))
     forecaster = Chronos2Forecaster(
         backend=onnx_backend,
-        hyperparams=hyperparams,
         quantiles=QUANTILES,
         horizons=[horizon],
     )
@@ -204,6 +202,22 @@ def test_chronos2_predict_batch_matches_individual_predicts(onnx_backend: OnnxBa
             rtol=1e-4,
             atol=1e-4,
         )
+
+
+def test_chronos2_forecaster_serves_week_lead_beyond_export_horizon(onnx_backend: OnnxBackend) -> None:
+    """A 7 d lead on the dynamic checkpoint needs more patches than its 42-patch export, and still returns the range."""
+    # Arrange: 7 d needs a 688-sample horizon (43 patches), above the 672-sample export horizon
+    horizon = LeadTime.from_string("P7D")
+    forecaster = Chronos2Forecaster(backend=onnx_backend, quantiles=QUANTILES, horizons=[horizon])
+    data = _make_input(periods=14 * 96, horizon=horizon)
+    expected_steps = len(data.create_forecast_range(horizon))
+
+    # Act
+    forecast = forecaster.predict(data)
+
+    # Assert
+    assert len(forecast.data) == expected_steps == 673
+    assert np.isfinite(forecast.quantiles_data.to_numpy()).all()
 
 
 def test_onnx_backend_metadata_matches_checkpoint(
