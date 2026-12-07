@@ -104,7 +104,7 @@ logger = setup_notebook_logging(
 # %%
 from openstef_foundation_models.models import CheckpointVariant, Chronos2
 
-CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+CHRONOS2_SMALL_REVISION = "a34c91b67e90bdf83b74c7632243ae4c6526042b"
 
 catalog = {
     # Default: base model, dynamic shapes.

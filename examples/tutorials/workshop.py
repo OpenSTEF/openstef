@@ -571,7 +571,7 @@ from openstef_foundation_models.presets.forecasting_workflow import (
 )
 from openstef_models.utils.feature_selection import Include
 
-CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+CHRONOS2_SMALL_REVISION = "a34c91b67e90bdf83b74c7632243ae4c6526042b"
 
 # Configure Chronos with the target and known-future weather features.
 chronos_config = FoundationForecastingWorkflowConfig(
