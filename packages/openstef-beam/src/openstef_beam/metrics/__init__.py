@@ -32,9 +32,13 @@ from openstef_beam.metrics.metrics_deterministic import (
     relative_pinball_loss,
     riqd,
     rmae,
+    rmse,
+    rrmse,
 )
+from openstef_beam.metrics.metrics_helpers import SampleWeighter, skill_score
 from openstef_beam.metrics.metrics_probabilistic import (
     crps,
+    crpss,
     mean_absolute_calibration_error,
     observed_probability,
     rcrps,
@@ -43,9 +47,11 @@ from openstef_beam.metrics.metrics_probabilistic import (
 __all__ = [
     "ConfusionMatrix",
     "PrecisionRecall",
+    "SampleWeighter",
     "completeness",
     "confusion_matrix",
     "crps",
+    "crpss",
     "fbeta",
     "mae",
     "mape",
@@ -59,4 +65,7 @@ __all__ = [
     "relative_pinball_loss",
     "riqd",
     "rmae",
+    "rmse",
+    "rrmse",
+    "skill_score",
 ]

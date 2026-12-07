@@ -29,9 +29,9 @@ from openstef_beam.evaluation.metric_providers import (
     MetricProvider,
     PeakMetricProvider,
     RCRPSProvider,
-    RCRPSSampleWeightedProvider,
     RMAEProvider,
 )
+from openstef_beam.metrics import SampleWeighter
 from openstef_core.types import AvailableAt, Quantile
 from openstef_core.utils.path import safe_path_join
 
@@ -79,7 +79,12 @@ class Liander2024TargetProvider(SimpleTargetProvider[BenchmarkTarget, list[Liand
                 limit_neg=target.lower_limit if target.lower_limit is not None else 0.0,
                 beta=2,
             ),
-            RCRPSSampleWeightedProvider(lower_quantile=Quantile(0.01), upper_quantile=Quantile(0.99)),
+            RCRPSProvider(
+                lower_quantile=Quantile(0.01),
+                upper_quantile=Quantile(0.99),
+                metric_name="rCRPS_sample_weighted",
+                sample_weighter=SampleWeighter(),
+            ),
         ]
 
     @override
@@ -192,6 +197,7 @@ def create_liander2024_benchmark_runner(
     storage: BenchmarkStorage | None = None,
     callbacks: list[BenchmarkCallback] | None = None,
     target_provider: Liander2024TargetProvider | None = None,
+    revision: str = "dce7fe9bbae0d62288986fa97fa1ee7e9d3b7044",
 ) -> BenchmarkPipeline[BenchmarkTarget, list[Liander2024Category]]:
     """Create benchmark pipeline for Liander2024 dataset.
 
@@ -200,6 +206,7 @@ def create_liander2024_benchmark_runner(
         storage: Storage backend for results.
         callbacks: Callbacks to use during benchmarking.
         target_provider: Custom target provider. Creates default if None.
+        revision: Specific revision of the dataset to use.
 
     Returns:
         Configured benchmark pipeline.
@@ -212,10 +219,7 @@ def create_liander2024_benchmark_runner(
     """
     if data_dir is None:
         data_dir = Path(
-            snapshot_download(
-                repo_id="OpenSTEF/liander2024-stef-benchmark",
-                repo_type="dataset",
-            )
+            snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset", revision=revision)
         )
 
     return BenchmarkPipeline[BenchmarkTarget, list[Liander2024Category]](

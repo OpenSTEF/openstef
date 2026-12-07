@@ -60,25 +60,26 @@ logger = setup_notebook_logging(
 # # CPU (what the meta-package installs by default)
 # pip install "openstef-foundation-models[cpu]"
 #
-# # NVIDIA CUDA GPU: installs onnxruntime-gpu plus the pinned NVIDIA CUDA 12 / cuDNN 9
+# # NVIDIA CUDA GPU: installs onnxruntime-gpu plus the pinned NVIDIA CUDA 13 / cuDNN 9
 # # wheels, so no system CUDA install is required.
 # pip install "openstef-foundation-models[gpu]"
 #
-# # Add TensorRT (only if you pin TensorRTProvider): the CUDA 12 runtime on top of [gpu].
-# pip install "openstef-foundation-models[gpu]" tensorrt-cu12
+# # Add TensorRT (only if you pin TensorRTProvider): the CUDA 13 runtime on top of [gpu].
+# pip install "openstef-foundation-models[gpu]" tensorrt-cu13
 # ```
 #
 # `[cpu]` installs only `onnxruntime`. `[gpu]` is heavier: `onnxruntime-gpu` carries the CUDA
 # execution-provider plugin but not the CUDA runtime it loads at session creation, so the
-# extra also pulls the matching NVIDIA CUDA 12 and cuDNN 9 wheels and no system CUDA install
+# extra also pulls the matching NVIDIA CUDA 13 and cuDNN 9 wheels and no system CUDA install
 # is required:
 #
 # - `onnxruntime-gpu` (the CUDA execution provider)
-# - `nvidia-cuda-runtime-cu12`
-# - `nvidia-cublas-cu12`
-# - `nvidia-cufft-cu12`
-# - `nvidia-curand-cu12`
-# - `nvidia-cudnn-cu12`
+# - `nvidia-cuda-runtime`
+# - `nvidia-cuda-nvrtc`
+# - `nvidia-cublas`
+# - `nvidia-cufft`
+# - `nvidia-curand`
+# - `nvidia-cudnn-cu13`
 #
 # These are Linux and Windows x86-64 wheels. Apple Silicon and AMD GPUs use `[cpu]` (see the
 # hardware table below), so they never install the CUDA wheels.
@@ -103,11 +104,13 @@ logger = setup_notebook_logging(
 # %%
 from openstef_foundation_models.models import CheckpointVariant, Chronos2
 
+CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+
 catalog = {
     # Default: base model, dynamic shapes.
     "default (base, dynamic)": Chronos2.BASE.checkpoint(),
     # Smaller model, faster to download and run.
-    "small": Chronos2.SMALL.checkpoint(),
+    "small": Chronos2.SMALL.checkpoint(revision=CHRONOS2_SMALL_REVISION),
     # Static shapes, which the default policy needs to pick CoreML on macOS.
     "base, static": Chronos2.BASE.checkpoint(CheckpointVariant.STATIC),
     # Let the host choose: static on macOS, dynamic elsewhere.
@@ -150,8 +153,8 @@ print(local_config.checkpoint)
 #
 # | Hardware | Install | Provider chosen | Notes |
 # | --- | --- | --- | --- |
-# | NVIDIA GPU | `[gpu]` | CUDA, then CPU | Fastest option. The extra installs the CUDA 12 / cuDNN 9 wheels. |
-# | Apple Silicon | `[cpu]` | CoreML, then CPU | Needs a static-shape checkpoint (`CheckpointVariant.STATIC` or `recommended()`). |
+# | NVIDIA GPU | `[gpu]` | CUDA, then CPU | Fastest option. The extra installs the CUDA 13 / cuDNN 9 wheels. |
+# | Apple Silicon | `[cpu]` | CoreML, then CPU | The default dynamic checkpoint runs on CPU. For CoreML, pass `CheckpointVariant.STATIC`, which accepts only its frozen 7-day window. |
 # | AMD GPU | `[cpu]` | CPU | No supported GPU provider today, so it runs on CPU. See "Extend the backend" below. |
 # | CPU only | `[cpu]` | CPU | Prefer `Chronos2.SMALL`, and an `int8` checkpoint where one is published. |
 #
@@ -187,7 +190,7 @@ HORIZON = LeadTime.from_string("P7D")
 
 cpu_workflow = create_forecasting_workflow(
     ForecastingWorkflowConfig(
-        checkpoint=Chronos2.SMALL.checkpoint(),
+        checkpoint=Chronos2.SMALL.checkpoint(revision=CHRONOS2_SMALL_REVISION),
         quantiles=[Q(0.5)],
         horizons=[HORIZON],
         target_column="load",

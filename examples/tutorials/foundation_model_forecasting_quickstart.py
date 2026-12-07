@@ -97,15 +97,19 @@ from openstef_foundation_models.presets.forecasting_workflow import (
 )
 from openstef_models.utils.feature_selection import Include
 
+CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+
 HORIZON = LeadTime.from_string("P7D")
 
 workflow = create_forecasting_workflow(
     ForecastingWorkflowConfig(
         model="chronos2",
-        checkpoint=Chronos2.SMALL.checkpoint(),
+        checkpoint=Chronos2.SMALL.checkpoint(revision=CHRONOS2_SMALL_REVISION),
         quantiles=[Q(0.3), Q(0.5), Q(0.7)],
         horizons=[HORIZON],
         target_column="load",
+        # Keep the target plus the three known-future weather covariates; every
+        # kept non-target column is forwarded to Chronos-2 as a covariate.
         selected_features=Include(
             "load",
             "shortwave_radiation",
@@ -156,7 +160,7 @@ print(f"Window:   {context_start:%Y-%m-%d} to {forecast_start + HORIZON.value:%Y
 # ## Forecast
 #
 # `workflow.predict` selects the target and covariates, runs the ONNX session once,
-# and post-processes the output: it slices the model's frozen horizon to the
+# and post-processes the output: it trims the model's output to the
 # requested 7 days and resamples Chronos-2's native quantile grid onto the
 # requested P30 / P50 / P70.
 
