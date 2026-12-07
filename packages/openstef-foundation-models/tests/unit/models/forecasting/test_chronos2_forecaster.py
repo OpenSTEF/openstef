@@ -15,11 +15,12 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.types import LeadTime, Quantile
 from openstef_foundation_models.models.checkpoint import CheckpointMetadata
-from openstef_foundation_models.models.forecasting import Chronos2Forecaster
+from openstef_foundation_models.models.forecasting import Chronos2Forecaster, Chronos2HyperParams
 
 # Chronos-2's native quantile grid (21 levels).
 NATIVE_QUANTILES = [
@@ -183,20 +184,16 @@ def test_predict_horizon_is_capped_to_requested_lead_time(forecaster: Chronos2Fo
     assert len(result.data) == 9
 
 
-def test_predict_horizon_is_capped_to_model_horizon_length(backend: RecordingBackend) -> None:
-    """A requested horizon longer than the model's frozen horizon is clipped."""
-    # Arrange: model emits 32 steps; ask for PT24H (97 steps) at 15 min
-    forecaster = Chronos2Forecaster(
-        backend=backend,
-        quantiles=[Quantile(0.5)],
-        horizons=[LeadTime.from_string("PT24H")],
-    )
-
-    # Act
-    result = forecaster.predict(_make_input(periods=200, forecast_offset=100))
-
-    # Assert: clipped to the model's horizon_length
-    assert len(result.data) == backend.metadata.horizon_length
+def test_predict_rejects_lead_time_beyond_model_horizon_length(backend: RecordingBackend) -> None:
+    """A lead time longer than the model's horizon window fails at construction instead of being clipped."""
+    # Arrange: model horizon is 32 steps (8 h); the lead time PT24H is 96 steps
+    # Act / Assert
+    with pytest.raises(ValueError, match="above the checkpoint maximum"):
+        Chronos2Forecaster(
+            backend=backend,
+            quantiles=[Quantile(0.5)],
+            horizons=[LeadTime.from_string("PT24H")],
+        )
 
 
 def test_predict_resamples_native_quantiles_onto_requested_grid(forecaster: Chronos2Forecaster) -> None:
@@ -340,7 +337,7 @@ def test_build_inputs_future_covariates_carry_known_horizon_values(forecaster: C
     assert backend.last_inputs is not None
     future = backend.last_inputs["future_covariates"]
     future_mask = backend.last_inputs["future_covariates_mask"]
-    horizon = backend.metadata.horizon_length
+    horizon = forecaster.horizon_steps
 
     # Target row (0): future fully masked out.
     np.testing.assert_array_equal(future_mask[0], np.zeros(horizon, dtype=np.float32))
@@ -367,7 +364,7 @@ def test_build_inputs_future_covariates_masked_beyond_available_horizon(forecast
     # Assert
     assert backend.last_inputs is not None
     future_mask = backend.last_inputs["future_covariates_mask"][1]
-    horizon = backend.metadata.horizon_length
+    horizon = forecaster.horizon_steps
     # Steps 80..83 (4 values) known, the remaining horizon masked out.
     assert future_mask[:4].sum() == pytest.approx(4.0)
     np.testing.assert_array_equal(future_mask[4:], np.zeros(horizon - 4, dtype=np.float32))
@@ -493,7 +490,7 @@ def test_build_inputs_pads_short_series_to_frozen_covariate_axis() -> None:
     np.testing.assert_array_equal(backend.last_inputs["group_ids"], np.zeros(4, dtype=np.int64))
     # The 2 padded rows (indices 2,3) are fully masked and zero-filled, so the
     # model ignores them across both context and horizon.
-    horizon = backend.metadata.horizon_length
+    horizon = forecaster.horizon_steps
     np.testing.assert_array_equal(backend.last_inputs["attention_mask"][2:], np.zeros((2, CONTEXT_LENGTH), np.float32))
     np.testing.assert_array_equal(backend.last_inputs["context"][2:], np.zeros((2, CONTEXT_LENGTH), np.float32))
     np.testing.assert_array_equal(backend.last_inputs["future_covariates_mask"][2:], np.zeros((2, horizon), np.float32))
@@ -522,3 +519,186 @@ def test_build_inputs_rejects_more_covariates_than_frozen_axis() -> None:
     # Act / Assert
     with pytest.raises(ValueError, match="covariate axis is frozen at 1"):
         forecaster.predict(data)
+
+
+def _forecaster_with_window(backend: RecordingBackend, **window: timedelta) -> Chronos2Forecaster:
+    """Build a forecaster with a context override and a 2 h lead time."""
+    return Chronos2Forecaster(
+        backend=backend,
+        hyperparams=Chronos2HyperParams(**window),
+        quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        horizons=[LeadTime.from_string("PT2H")],
+    )
+
+
+def test_window_steps_default_to_checkpoint_context_and_lead_derived_horizon(forecaster: Chronos2Forecaster) -> None:
+    """Without a context override the context is the checkpoint context; a 2 h lead needs one 16-sample patch."""
+    # Act / Assert
+    assert forecaster.context_steps == CONTEXT_LENGTH
+    assert forecaster.horizon_steps == OUTPUT_PATCH_SIZE
+
+
+def test_context_override_sets_context_steps_and_model_context_width(backend: RecordingBackend) -> None:
+    """An 8-hour context override becomes 32 steps and sets the model's context width."""
+    # Arrange
+    forecaster = _forecaster_with_window(backend, context_length=timedelta(hours=8))
+
+    # Act
+    forecaster.predict(_make_input())
+
+    # Assert
+    assert forecaster.context_steps == 32
+    assert backend.last_inputs is not None
+    assert backend.last_inputs["context"].shape == (1, 32)
+    assert backend.last_inputs["attention_mask"].shape == (1, 32)
+
+
+def test_dynamic_future_width_follows_lead_time(backend: RecordingBackend) -> None:
+    """A dynamic checkpoint receives a future axis sized to the lead time, so short leads save compute."""
+    # Arrange
+    forecaster = _forecaster_with_window(backend)
+
+    # Act
+    forecaster.predict(_make_input())
+
+    # Assert: a 2 h lead (8 samples) fits one 16-sample patch
+    assert backend.last_inputs is not None
+    assert backend.last_inputs["future_covariates"].shape == (1, 16)
+    assert backend.last_inputs["future_covariates_mask"].shape == (1, 16)
+
+
+@pytest.mark.parametrize(
+    ("lead", "expected_steps"),
+    [
+        pytest.param("PT15M", 16, id="one_sample_lead_needs_one_patch"),
+        pytest.param("PT3H45M", 16, id="lead_one_sample_below_patch_boundary"),
+        pytest.param("PT4H", 32, id="lead_on_patch_boundary_needs_next_patch"),
+        pytest.param("PT7H45M", 32, id="lead_one_sample_below_checkpoint_maximum"),
+    ],
+)
+def test_dynamic_horizon_is_smallest_patch_multiple_strictly_above_lead(
+    backend: RecordingBackend, lead: str, expected_steps: int
+) -> None:
+    """The horizon is the smallest whole number of output patches strictly longer than the lead time."""
+    # Act
+    forecaster = Chronos2Forecaster(backend=backend, quantiles=[Quantile(0.5)], horizons=[LeadTime.from_string(lead)])
+
+    # Assert
+    assert forecaster.horizon_steps == expected_steps
+
+
+@pytest.mark.parametrize(
+    ("window", "message"),
+    [
+        pytest.param({"context_length": timedelta(hours=1)}, "context_length must be", id="context_not_whole_patches"),
+        pytest.param({"context_length": timedelta(hours=20)}, "context_length must be", id="context_above_max"),
+        pytest.param(
+            {"context_length": timedelta(minutes=20)}, "context_length must be", id="context_not_whole_samples"
+        ),
+    ],
+)
+def test_forecaster_rejects_window_overrides_outside_checkpoint_limits(
+    backend: RecordingBackend, window: dict[str, timedelta], message: str
+) -> None:
+    """Windows that are not positive whole patches or exceed the checkpoint maximum fail at construction."""
+    # Act / Assert
+    with pytest.raises(ValueError, match=message):
+        _forecaster_with_window(backend, **window)
+
+
+@pytest.mark.parametrize(
+    ("lead", "message"),
+    [
+        pytest.param("PT20M", "must be a whole number of 15-minute samples", id="lead_not_whole_samples"),
+        pytest.param("PT8H", "above the checkpoint maximum", id="lead_needs_horizon_above_maximum"),
+    ],
+)
+def test_forecaster_rejects_lead_times_the_dynamic_checkpoint_cannot_serve(
+    backend: RecordingBackend, lead: str, message: str
+) -> None:
+    """A lead time that is not whole samples, or whose horizon exceeds the checkpoint maximum, fails at construction."""
+    # Act / Assert
+    with pytest.raises(ValueError, match=message):
+        Chronos2Forecaster(backend=backend, quantiles=[Quantile(0.5)], horizons=[LeadTime.from_string(lead)])
+
+
+@pytest.mark.parametrize(
+    ("lead", "expected_steps"),
+    [
+        pytest.param("P7D", 688, id="week_lead_beyond_export_horizon"),
+        pytest.param("P13DT23H45M", 1344, id="lead_one_sample_below_max_horizon"),
+    ],
+)
+def test_dynamic_checkpoint_serves_leads_up_to_max_horizon_patches(
+    metadata: CheckpointMetadata, lead: str, expected_steps: int
+) -> None:
+    """Leads longer than the export horizon are accepted up to max_horizon_patches."""
+    # Arrange: exported at 42 patches, runtime accepts up to 84
+    dynamic_backend = RecordingBackend(metadata.model_copy(update={"horizon_patches": 42, "max_horizon_patches": 84}))
+
+    # Act
+    forecaster = Chronos2Forecaster(
+        backend=dynamic_backend, quantiles=[Quantile(0.5)], horizons=[LeadTime.from_string(lead)]
+    )
+
+    # Assert
+    assert forecaster.horizon_steps == expected_steps
+
+
+def test_dynamic_checkpoint_rejects_lead_time_beyond_max_horizon_patches(metadata: CheckpointMetadata) -> None:
+    """A lead time whose horizon exceeds max_horizon_patches fails, even though it is beyond the export horizon."""
+    # Arrange
+    dynamic_backend = RecordingBackend(metadata.model_copy(update={"horizon_patches": 42, "max_horizon_patches": 84}))
+
+    # Act / Assert: PT14D needs 1360 samples, above the 1344-sample maximum
+    with pytest.raises(ValueError, match="above the checkpoint maximum of 1344 samples"):
+        Chronos2Forecaster(backend=dynamic_backend, quantiles=[Quantile(0.5)], horizons=[LeadTime.from_string("P14D")])
+
+
+def test_static_checkpoint_rejects_window_overrides_that_differ_from_frozen_shapes(
+    metadata: CheckpointMetadata,
+) -> None:
+    """A static-shape checkpoint freezes both windows, so any other override fails at construction."""
+    # Arrange
+    static_backend = RecordingBackend(metadata.model_copy(update={"static_shapes": True}))
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="frozen to"):
+        _forecaster_with_window(static_backend, context_length=timedelta(hours=8))
+
+
+def test_static_checkpoint_accepts_context_override_equal_to_frozen_shape(metadata: CheckpointMetadata) -> None:
+    """A context override equal to the frozen size is accepted, and the horizon stays at the frozen size."""
+    # Arrange
+    static_backend = RecordingBackend(metadata.model_copy(update={"static_shapes": True}))
+
+    # Act
+    forecaster = _forecaster_with_window(
+        static_backend,
+        context_length=timedelta(minutes=15 * metadata.context_length),
+    )
+
+    # Assert
+    assert forecaster.context_steps == metadata.context_length
+    assert forecaster.horizon_steps == metadata.horizon_length
+
+
+def test_static_checkpoint_rejects_lead_time_at_or_above_frozen_horizon(metadata: CheckpointMetadata) -> None:
+    """A static-shape checkpoint emits a frozen horizon, so a lead time equal to it fails at construction."""
+    # Arrange: the fixture's 32-step horizon is 8 h, so PT8H is exactly the frozen horizon
+    static_backend = RecordingBackend(metadata.model_copy(update={"static_shapes": True}))
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="must be shorter than the"):
+        Chronos2Forecaster(
+            backend=static_backend,
+            quantiles=[Quantile(0.5)],
+            horizons=[LeadTime.from_string("PT8H")],
+        )
+
+
+def test_hyperparams_reject_non_positive_context() -> None:
+    """A zero-length context is rejected by the hyperparameter field constraint."""
+    # Act / Assert
+    with pytest.raises(ValidationError):
+        Chronos2HyperParams(context_length=timedelta(0))

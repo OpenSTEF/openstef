@@ -13,10 +13,11 @@ place is what lets the two repos stay in step.
 
 Two variants matter when selecting:
 
-* :attr:`CheckpointVariant.DYNAMIC` — symbolic shapes; runs on every execution
-  provider and is the portable default.
-* :attr:`CheckpointVariant.STATIC` — frozen shapes; on macOS this is what lets the
-  CoreML provider engage in the default fallback chain, so prefer it there.
+* :attr:`CheckpointVariant.DYNAMIC` — symbolic shapes; accepts any horizon up to the
+  traced maximum and runs on every execution provider. This is the default.
+* :attr:`CheckpointVariant.STATIC` — frozen shapes; accepts only the frozen window
+  size. On macOS it lets the CoreML provider run the model on the GPU, so opt in
+  there when the window matches and speed matters more than flexibility.
 
 The module is import-light (pure pydantic config, no inference runtime), so a
 checkpoint can be selected and a config built without ONNX Runtime installed.
@@ -25,12 +26,12 @@ Example::
 
     from openstef_foundation_models.models.catalog import Chronos2, CheckpointVariant
 
-    checkpoint = Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)
+    checkpoint = Chronos2.BASE.checkpoint()  # dynamic, the default
+    static = Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)  # macOS CoreML, fixed window
 """
 
 from __future__ import annotations
 
-import platform
 from enum import StrEnum
 
 from openstef_foundation_models.models.checkpoint import HubCheckpoint
@@ -57,18 +58,16 @@ class CheckpointVariant(StrEnum):
 
     @classmethod
     def recommended(cls) -> CheckpointVariant:
-        """The variant to prefer on the host running this code.
+        """The variant to use unless the caller asks for another.
 
-        Returns :attr:`STATIC` on macOS, where frozen shapes let the CoreML
-        provider engage in the default fallback chain, and :attr:`DYNAMIC`
-        everywhere else. The choice is by platform only — it never imports the
-        inference runtime — so static is recommended on macOS even when CoreML is
-        absent, where it simply runs on CPU like the dynamic build.
+        Always :attr:`DYNAMIC`, so a checkpoint accepts any horizon up to its traced
+        maximum on every host. :attr:`STATIC` is an explicit opt-in for macOS CoreML
+        acceleration; it only accepts the frozen window size.
 
         Returns:
-            The recommended variant for this host.
+            The default variant.
         """
-        return cls.STATIC if platform.system().lower() == "darwin" else cls.DYNAMIC
+        return cls.DYNAMIC
 
 
 class Chronos2(StrEnum):
@@ -91,7 +90,7 @@ class Chronos2(StrEnum):
         Args:
             variant: Which published ONNX variant to load. Defaults to the
                 portable dynamic-shape build; pass :attr:`CheckpointVariant.STATIC`
-                (or :meth:`CheckpointVariant.recommended`) on macOS for CoreML.
+                on macOS to run on CoreML when the window matches the frozen size.
             revision: Git revision (branch, tag, or commit) to download. Defaults
                 to ``None``, which follows the latest revision. Pin this to a
                 trusted immutable commit when checkpoint integrity matters.

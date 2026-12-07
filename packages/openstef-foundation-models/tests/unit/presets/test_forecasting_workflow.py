@@ -6,6 +6,7 @@
 
 import importlib
 from collections.abc import Mapping
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,7 @@ from openstef_foundation_models.models.checkpoint import (
     LocalCheckpoint,
     ResolvedCheckpoint,
 )
-from openstef_foundation_models.models.forecasting import Chronos2Forecaster
+from openstef_foundation_models.models.forecasting import Chronos2Forecaster, Chronos2HyperParams
 from openstef_foundation_models.presets.forecasting_workflow import (
     ForecastingWorkflowConfig,
     OnnxBackendConfig,
@@ -82,7 +83,7 @@ def test_create_forecasting_workflow_builds_chronos2(monkeypatch: pytest.MonkeyP
         model="chronos2",
         checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
         quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
-        horizons=[LeadTime.from_string("PT24H")],
+        horizons=[LeadTime.from_string("PT7H45M")],
     )
 
     # Act
@@ -98,7 +99,34 @@ def test_create_forecasting_workflow_builds_chronos2(monkeypatch: pytest.MonkeyP
     assert isinstance(forecaster, Chronos2Forecaster)
     assert forecaster.backend is backend
     assert forecaster.quantiles == [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
-    assert forecaster.horizons == [LeadTime.from_string("PT24H")]
+    assert forecaster.horizons == [LeadTime.from_string("PT7H45M")]
+
+
+def test_create_forecasting_workflow_passes_context_override_and_derives_horizon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The context override reaches the forecaster, and the horizon is derived from the lead time."""
+    # Arrange
+    backend = StubBackend(_metadata())
+    monkeypatch.setattr(OnnxBackendConfig, "build", lambda _self, _checkpoint: backend)
+    config = ForecastingWorkflowConfig(
+        model="chronos2",
+        checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        horizons=[LeadTime.from_string("PT3H45M")],
+        chronos2_hyperparams=Chronos2HyperParams(context_length=timedelta(hours=8)),
+    )
+
+    # Act
+    workflow = create_forecasting_workflow(config)
+
+    # Assert
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos2Forecaster)
+    assert forecaster.context_steps == 32
+    assert forecaster.horizon_steps == 16
 
 
 def test_create_forecasting_workflow_selects_all_features_by_default(
@@ -110,6 +138,7 @@ def test_create_forecasting_workflow_selects_all_features_by_default(
     config = ForecastingWorkflowConfig(
         model="chronos2",
         checkpoint=LocalCheckpoint(path=Path("chronos-2.onnx")),
+        horizons=[LeadTime.from_string("PT7H45M")],
     )
 
     # Act

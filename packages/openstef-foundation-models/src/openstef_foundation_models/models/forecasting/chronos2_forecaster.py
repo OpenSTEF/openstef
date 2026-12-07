@@ -25,11 +25,12 @@ The model is zero-shot: there is nothing to train, so :meth:`fit` is a no-op and
 :attr:`is_fitted` is always ``True`` once a backend is attached.
 """
 
-from typing import ClassVar, override
+from datetime import timedelta
+from typing import ClassVar, Self, override
 
 import numpy as np
 import pandas as pd
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.mixins.predictor import BatchResult, HyperParams
@@ -41,10 +42,16 @@ from openstef_models.models.forecasting.forecaster import Forecaster
 class Chronos2HyperParams(HyperParams):
     """Hyperparameters for :class:`Chronos2Forecaster`.
 
-    Chronos-2 is a pretrained zero-shot model, so it exposes no trainable or
-    tunable hyperparameters. The class exists to satisfy the forecaster contract
-    and to host future inference-time knobs.
+    The checkpoint is pretrained and zero-shot, so the only setting is the context window. The forecast
+    window follows the lead times.
     """
+
+    context_length: timedelta | None = Field(
+        default=None,
+        gt=timedelta(0),
+        description="History length before the forecast start. Defaults to the checkpoint context. "
+        "Must be a whole number of output patches at the checkpoint resolution.",
+    )
 
 
 class Chronos2Forecaster(Forecaster):
@@ -64,12 +71,91 @@ class Chronos2Forecaster(Forecaster):
     )
     hyperparams: Chronos2HyperParams = Field(
         default_factory=Chronos2HyperParams,
-        description="Inference hyperparameters (none are tunable for Chronos-2).",
+        description="Inference hyperparameters: optional context window override.",
     )
     supports_batching: bool = Field(
         default=True,
         description="Chronos-2 runs a whole batch of series in a single backend call.",
     )
+
+    @model_validator(mode="after")
+    def _check_checkpoint_compatibility(self) -> Self:
+        """Reject context overrides and lead times that the checkpoint cannot serve.
+
+        Static-shape checkpoints freeze both windows, so the context must match the checkpoint and every lead
+        time must be shorter than the frozen horizon. Dynamic checkpoints derive the horizon from the lead times
+        and reject any lead time whose horizon exceeds the checkpoint maximum.
+
+        Raises:
+            ValueError: If the context is not a whole number of samples, differs from the frozen size of a
+                static checkpoint, or exceeds the checkpoint maximum; if the context is not a whole number of
+                output patches; if a lead time is not a whole number of samples; if a lead time is not strictly
+                shorter than a static checkpoint horizon; or if a lead time needs a horizon above the checkpoint
+                maximum.
+        """
+        metadata = self.backend.metadata
+        resolution = timedelta(minutes=metadata.resolution_minutes)
+        context = self.hyperparams.context_length
+        if context is not None and context % resolution:
+            msg = (
+                f"context_length must be a whole number of {metadata.resolution_minutes}-minute samples; got {context}."
+            )
+            raise ValueError(msg)
+
+        context_steps = self.context_steps
+        if metadata.static_shapes and context_steps != metadata.context_length:
+            msg = (
+                f"context_length is frozen to {metadata.context_length} samples by this static-shape checkpoint; "
+                f"got {context_steps} samples."
+            )
+            raise ValueError(msg)
+        if not 0 < context_steps <= metadata.context_length:
+            msg = f"context_length must be positive and at most {metadata.context_length} samples; got {context_steps}."
+            raise ValueError(msg)
+        if context_steps % self._patch_size:
+            msg = f"context_length must be a whole number of {self._patch_size}-sample patches; got {context_steps}."
+            raise ValueError(msg)
+
+        lead = self.max_horizon.value
+        if lead % resolution:
+            msg = f"Lead time {lead} must be a whole number of {metadata.resolution_minutes}-minute samples."
+            raise ValueError(msg)
+        horizon = resolution * self.horizon_steps
+        if metadata.static_shapes and lead >= horizon:
+            msg = f"Lead time {lead} must be shorter than the {horizon} horizon of this static-shape checkpoint."
+            raise ValueError(msg)
+        if self.horizon_steps > metadata.max_horizon_length:
+            msg = (
+                f"Lead time {lead} needs a {self.horizon_steps}-sample horizon, above the checkpoint maximum of "
+                f"{metadata.max_horizon_length} samples."
+            )
+            raise ValueError(msg)
+        return self
+
+    @property
+    def _patch_size(self) -> int:
+        return self.backend.metadata.output_patch_size
+
+    @property
+    def context_steps(self) -> int:
+        """Context window in samples at the checkpoint resolution."""
+        if self.hyperparams.context_length is None:
+            return self.backend.metadata.context_length
+        return self.hyperparams.context_length // timedelta(minutes=self.backend.metadata.resolution_minutes)
+
+    @property
+    def horizon_steps(self) -> int:
+        """Forecast window in samples at the checkpoint resolution.
+
+        Static checkpoints always emit their frozen horizon. Dynamic checkpoints emit the smallest whole
+        number of output patches that is strictly longer than the lead time, so the lead time stays strictly
+        inside the window (the forecast range is inclusive of the lead time).
+        """
+        metadata = self.backend.metadata
+        if metadata.static_shapes:
+            return metadata.horizon_length
+        lead_steps = self.max_horizon.value // timedelta(minutes=metadata.resolution_minutes)
+        return (lead_steps // self._patch_size + 1) * self._patch_size
 
     @property
     @override
@@ -159,8 +245,8 @@ class Chronos2Forecaster(Forecaster):
             ``group_ids``, ``future_covariates``, ``future_covariates_mask``)
             and the output-row index of each series' target row.
         """
-        context_length = self.backend.metadata.context_length
-        horizon_length = self.backend.metadata.horizon_length
+        context_length = self.context_steps
+        horizon_length = self.horizon_steps
         max_covariates = self.backend.metadata.max_covariates
 
         matrices: list[np.ndarray] = []
