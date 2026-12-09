@@ -7,6 +7,7 @@
 from typing import ClassVar, override
 
 import numpy as np
+import numpy.typing as npt
 from pydantic import BaseModel, Field
 
 from openstef_core.datasets import ForecastDataset
@@ -33,7 +34,9 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
     endpoints. Missing interior quantiles are skipped, so the surrounding
     valid levels become adjacent. The tails outside the span are not
     extrapolated. Both outputs are NaN if too few quantiles are finite, the
-    span is zero, or a quantile crossing remains.
+    span is zero, or a quantile crossing remains. An input dataset with only
+    one quantile column raises ValueError instead: use at least two levels or
+    select ``stdev_method="residuals"`` in the forecasting workflow config.
 
     Example:
         >>> import pandas as pd
@@ -66,44 +69,83 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
     def fit(self, data: ForecastDataset) -> None:
         pass  # No historical data is needed.
 
+    def _select_usable_quantiles(
+        self,
+        quantile_values: npt.NDArray[np.float64],
+        probabilities: npt.NDArray[np.float64],
+    ) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.intp]]:
+        """Select usable rows and the quantile columns to integrate over.
+
+        A row needs at least ``min_valid_quantiles`` finite values, a positive
+        probability span, and no decrease in values along probability order.
+        The caller supplies at least two columns in ascending probability order.
+
+        Args:
+            quantile_values: Forecast values, shape (n_rows, n_quantiles).
+                Non-finite entries are treated as missing.
+            probabilities: Ascending probability levels, shape (n_quantiles,).
+
+        Returns:
+            A tuple ``(usable_rows, source_index)``. ``usable_rows`` is a boolean
+            mask of shape (n_rows,). ``source_index`` has shape
+            (n_rows, n_quantiles): finite columns come first in probability
+            order, then the last finite column is repeated. These repeated
+            points add zero probability width. Indices for rows without any
+            finite values are placeholders; those rows are never usable.
+        """
+        is_finite = np.isfinite(quantile_values)
+        n_valid = is_finite.sum(axis=1)
+        source_order = np.argsort(~is_finite, axis=1, kind="stable")
+        pad_positions = np.minimum(np.arange(probabilities.size), np.maximum(n_valid - 1, 0)[:, None])
+        source_index = np.take_along_axis(source_order, pad_positions, axis=1)
+
+        valid_probabilities = probabilities[source_index]
+        valid_values = np.take_along_axis(np.where(is_finite, quantile_values, 0.0), source_index, axis=1)
+        probability_span = valid_probabilities[:, -1] - valid_probabilities[:, 0]
+        has_crossing = (valid_values[:, 1:] < valid_values[:, :-1]).any(axis=1)
+        usable_rows = (n_valid >= self.min_valid_quantiles) & (probability_span > 0) & ~has_crossing
+        return usable_rows, source_index
+
     @override
     def transform(self, data: ForecastDataset) -> ForecastDataset:
+        """Add moments to rows with sufficient usable quantiles.
+
+        Raises:
+            ValueError: If the dataset contains only one quantile column.
+        """
         quantiles = sorted(data.quantiles)
+        if len(quantiles) == 1:
+            raise ValueError(
+                "QuantileMomentsAdder requires at least two quantile columns. "
+                'Configure multiple quantile levels or use stdev_method="residuals" '
+                "in the forecasting workflow config for P50-only forecasts."
+            )
         probabilities = np.asarray(quantiles, dtype=float)
         columns = [quantile.format() for quantile in quantiles]
-        predictions = data.data[columns].to_numpy(dtype=float, na_value=np.nan)
-        means = np.full(len(predictions), np.nan)
-        stdevs = np.full(len(predictions), np.nan)
-        if predictions.shape[1] >= self.min_valid_quantiles:
-            valid = np.isfinite(predictions)
-            counts = valid.sum(axis=1)
-
-            # Pack finite values in probability order, then repeat the last valid
-            # point so padding contributes zero probability width to the integral.
-            order = np.argsort(~valid, axis=1, kind="stable")
-            last_valid = np.maximum(counts - 1, 0)
-            positions = np.minimum(np.arange(len(quantiles)), last_valid[:, None])
-            columns_by_row = np.take_along_axis(order, positions, axis=1)
-            levels = probabilities[columns_by_row]
-            values = np.take_along_axis(np.where(valid, predictions, 0.0), columns_by_row, axis=1)
-
-            mass = levels[:, -1] - levels[:, 0]
-            crossings = (values[:, 1:] < values[:, :-1]).any(axis=1)
-            rows = (counts >= self.min_valid_quantiles) & (mass > 0) & ~crossings
-            levels = levels[rows]
-            values = values[rows]
-            mass = mass[rows]
+        quantile_values = data.data[columns].to_numpy(dtype=float, na_value=np.nan)
+        forecast_mean = np.full(len(quantile_values), np.nan)
+        forecast_std = np.full(len(quantile_values), np.nan)
+        if quantile_values.shape[1] >= self.min_valid_quantiles:
+            usable_rows, source_index = self._select_usable_quantiles(quantile_values, probabilities)
+            selected = source_index[usable_rows]
+            levels = probabilities[selected]
+            values = np.take_along_axis(quantile_values[usable_rows], selected, axis=1)
+            probability_span = levels[:, -1] - levels[:, 0]
 
             # Center at the first value to preserve zero variance for constant rows.
-            anchor = values[:, 0]
-            shifted = values - anchor[:, None]
-            mean_shifted = np.trapezoid(shifted, x=levels, axis=1) / mass
-            variance = np.trapezoid((shifted - mean_shifted[:, None]) ** 2, x=levels, axis=1) / mass
-            means[rows] = anchor + mean_shifted
-            stdevs[rows] = np.sqrt(variance)
+            first_value = values[:, 0]
+            centered_values = values - first_value[:, None]
+            centered_mean = np.trapezoid(centered_values, x=levels, axis=1) / probability_span
+            variance = (
+                np.trapezoid((centered_values - centered_mean[:, None]) ** 2, x=levels, axis=1) / probability_span
+            )
+            forecast_mean[usable_rows] = first_value + centered_mean
+            forecast_std[usable_rows] = np.sqrt(variance)
 
         return data.pipe_pandas(
-            lambda df: df.assign(**{data.forecast_mean_column: means, data.standard_deviation_column: stdevs})
+            lambda df: df.assign(
+                **{data.forecast_mean_column: forecast_mean, data.standard_deviation_column: forecast_std}
+            )
         )
 
 

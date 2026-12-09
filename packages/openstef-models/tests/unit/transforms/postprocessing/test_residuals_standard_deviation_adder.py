@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for ConfidenceIntervalApplicator transform."""
+"""Tests for ResidualsStandardDeviationAdder transform."""
 
 from datetime import datetime, timedelta
 
@@ -13,8 +13,8 @@ import pytest
 from openstef_core.datasets import ForecastDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.types import Quantile
-from openstef_models.transforms.postprocessing.confidence_interval_applicator import (
-    ConfidenceIntervalApplicator,
+from openstef_models.transforms.postprocessing.residuals_standard_deviation_adder import (
+    ResidualsStandardDeviationAdder,
 )
 
 
@@ -63,7 +63,7 @@ def test_single_horizon_workflow(
     """Test complete single-horizon workflow with quantile generation."""
     # Arrange
     quantiles = [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
-    applicator = ConfidenceIntervalApplicator(quantiles=quantiles)
+    applicator = ResidualsStandardDeviationAdder(quantiles=quantiles)
 
     # Act
     applicator.fit(validation_predictions)
@@ -99,7 +99,7 @@ def test_no_add_quantiles_from_std(
     """Test complete single-horizon workflow with quantile generation."""
     # Arrange
     quantiles = [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
-    applicator = ConfidenceIntervalApplicator(quantiles=quantiles, add_quantiles_from_std=False)
+    applicator = ResidualsStandardDeviationAdder(quantiles=quantiles, add_quantiles_from_std=False)
 
     # Act
     applicator.fit(validation_predictions)
@@ -122,7 +122,7 @@ def test_quantiles_none(
 ):
     """Test complete single-horizon workflow with quantile generation."""
     # Arrange
-    applicator = ConfidenceIntervalApplicator(quantiles=None, add_quantiles_from_std=add_quantiles_from_std)
+    applicator = ResidualsStandardDeviationAdder(quantiles=None, add_quantiles_from_std=add_quantiles_from_std)
 
     # Act
     applicator.fit(validation_predictions)
@@ -138,7 +138,7 @@ def test_multi_horizon_workflow(
 ):
     """Test complete multi-horizon workflow."""
     # Arrange
-    applicator = ConfidenceIntervalApplicator(quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)])
+    applicator = ResidualsStandardDeviationAdder(quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)])
 
     # Act
     applicator.fit(validation_predictions)
@@ -177,7 +177,7 @@ def test_fit__computes_hourly_standard_deviation_correctly(
 ):
     """Test that fit() correctly computes hour-specific standard deviations."""
     # Arrange
-    applicator = ConfidenceIntervalApplicator()
+    applicator = ResidualsStandardDeviationAdder()
 
     # Act
     applicator.fit(validation_predictions)
@@ -211,7 +211,7 @@ def test_fit__uses_pooled_std_for_under_sampled_hours(
         sample_interval=timedelta(hours=1),
         forecast_start=index[0],
     )
-    applicator = ConfidenceIntervalApplicator(quantiles=[Quantile(0.5)])
+    applicator = ResidualsStandardDeviationAdder(quantiles=[Quantile(0.5)])
 
     # Act
     applicator.fit(validation_predictions)
@@ -245,7 +245,7 @@ def test_fit__passes_through_when_pooled_std_is_unavailable(
         sample_interval=timedelta(hours=1),
         forecast_start=index[0],
     )
-    applicator = ConfidenceIntervalApplicator(quantiles=[Quantile(0.5)])
+    applicator = ResidualsStandardDeviationAdder(quantiles=[Quantile(0.5)])
 
     # Act
     applicator.fit(validation_predictions)
@@ -262,8 +262,8 @@ def test_transform__raises_error_when_not_fitted(
 ):
     """Test that transform() raises NotFittedError when called before fit()."""
     # Arrange
-    applicator = ConfidenceIntervalApplicator(quantiles=[Quantile(0.5)])
+    applicator = ResidualsStandardDeviationAdder(quantiles=[Quantile(0.5)])
 
     # Act & Assert
-    with pytest.raises(NotFittedError, match="ConfidenceIntervalApplicator"):
+    with pytest.raises(NotFittedError, match="ResidualsStandardDeviationAdder"):
         applicator.transform(predictions)

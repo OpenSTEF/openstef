@@ -148,3 +148,48 @@ def test_minimum_valid_quantiles_rejects_one_point() -> None:
     assert error["loc"] == ("min_valid_quantiles",)
     assert error["type"] == "greater_than_equal"
     assert error["ctx"] == {"ge": 2}
+
+
+def test_single_quantile_column_raises_actionable_error() -> None:
+    # Arrange
+    predictions = ForecastDataset(
+        pd.DataFrame(
+            {"quantile_P50": [4.0, np.nan]},
+            index=pd.date_range("2026-01-01", periods=2, tz="UTC", freq="15min"),
+        )
+    )
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=r'at least two quantile columns.*stdev_method="residuals"'):
+        QuantileMomentsAdder().transform(predictions)
+
+
+def test_no_usable_rows_return_nan_moments() -> None:
+    # Arrange
+    predictions = ForecastDataset(
+        pd.DataFrame(
+            {"quantile_P10": [np.nan, 4.0, 6.0], "quantile_P90": [np.inf, np.nan, 2.0]},
+            index=pd.date_range("2026-01-01", periods=3, tz="UTC", freq="15min"),
+        )
+    )
+
+    # Act
+    result = QuantileMomentsAdder().transform(predictions)
+
+    # Assert
+    assert result.forecast_mean_series.isna().all()
+    assert result.standard_deviation_series.isna().all()
+    pd.testing.assert_frame_equal(result.quantiles_data, predictions.quantiles_data)
+
+
+def test_zero_probability_span_is_not_usable() -> None:
+    # Arrange
+    transform = QuantileMomentsAdder()
+    values = np.array([[2.0, 6.0]])
+    probabilities = np.array([0.5, 0.5])
+
+    # Act
+    usable_rows, _ = transform._select_usable_quantiles(values, probabilities)
+
+    # Assert
+    assert not usable_rows.any()

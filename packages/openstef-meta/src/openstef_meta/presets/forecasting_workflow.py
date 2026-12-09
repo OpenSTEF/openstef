@@ -56,7 +56,11 @@ from openstef_models.transforms.general import (
 from openstef_models.transforms.general.imputer import Imputer
 from openstef_models.transforms.general.nan_dropper import NaNDropper
 from openstef_models.transforms.general.selector import Selector
-from openstef_models.transforms.postprocessing import QuantileMomentsAdder, QuantileSorter
+from openstef_models.transforms.postprocessing import (
+    QuantileMomentsAdder,
+    QuantileSorter,
+    ResidualsStandardDeviationAdder,
+)
 from openstef_models.transforms.time_domain import (
     CyclicFeaturesAdder,
     DatetimeFeaturesAdder,
@@ -85,7 +89,23 @@ if TYPE_CHECKING:
 
 
 class EnsembleForecastingWorkflowConfig(BaseConfig):
-    """Configuration for ensemble forecasting workflows."""
+    """Configuration for ensemble forecasting workflows.
+
+    ``stdev_method="quantiles"`` (default) estimates ``forecast_mean`` and
+    ``stdev`` from the available forecast quantiles, without extrapolating
+    the tails. It needs at least two quantile columns; a P50-only forecast
+    raises ValueError. Missing values in individual rows yield NaN moments
+    when too few finite quantiles remain.
+
+    ``stdev_method="residuals"`` learns hour-specific standard deviations
+    from historical target-minus-P50 errors during fitting. It supports
+    P50-only forecasts when enough historical residuals are available, and
+    does not add ``forecast_mean``. The default quantile list is P50-only:
+    configure multiple levels for the default method or select "residuals".
+
+    The selected method is applied to the final combiner forecast. The residual
+    method preserves the combiner quantiles (``add_quantiles_from_std=False``).
+    """
 
     kind: Literal["ensemble"] = Field(default="ensemble", description="Discriminator tag for config type.")
     model_id: ModelIdentifier = Field(description="Unique identifier for the forecasting model.")
@@ -102,6 +122,13 @@ class EnsembleForecastingWorkflowConfig(BaseConfig):
     quantiles: list[Quantile] = Field(
         default=[Q(0.5)],
         description="List of quantiles to predict for probabilistic forecasting.",
+    )
+
+    stdev_method: Literal["quantiles", "residuals"] = Field(
+        default="quantiles",
+        description="Standard deviation method: 'quantiles' integrates at least two forecast quantile levels "
+        "and adds forecast_mean; 'residuals' learns historical target-minus-P50 error variability "
+        "during fitting, supports P50-only forecasts, and does not add forecast_mean.",
     )
 
     sample_interval: timedelta = Field(
@@ -589,7 +616,12 @@ def create_ensemble_forecasting_workflow(config: EnsembleForecastingWorkflowConf
     # Correct crossings in base forecasts and in the final combiner forecast.
     model_specific_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(transforms=[QuantileSorter()])
     combiner_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(
-        transforms=[QuantileSorter(), QuantileMomentsAdder()]
+        transforms=[
+            QuantileSorter(),
+            QuantileMomentsAdder()
+            if config.stdev_method == "quantiles"
+            else ResidualsStandardDeviationAdder(quantiles=config.quantiles, add_quantiles_from_std=False),
+        ]
     )
 
     tags = {
