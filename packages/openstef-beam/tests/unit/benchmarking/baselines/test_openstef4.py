@@ -31,6 +31,7 @@ def xgboost_config() -> ForecastingWorkflowConfig:
         model="xgboost",
         horizons=[LeadTime.from_string("PT24H")],
         quantiles=[Q(0.5)],
+        stdev_method="residuals",
         mlflow_storage=None,
     )
 
@@ -132,6 +133,7 @@ def test_fit_retains_previous_model_on_insufficient_data(
         model="xgboost",
         horizons=[LeadTime.from_string("PT24H")],
         quantiles=[Q(0.5)],
+        stdev_method="residuals",
         model_reuse_enable=False,
         mlflow_storage=None,
     )

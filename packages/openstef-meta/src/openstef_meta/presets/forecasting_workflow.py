@@ -56,7 +56,11 @@ from openstef_models.transforms.general import (
 from openstef_models.transforms.general.imputer import Imputer
 from openstef_models.transforms.general.nan_dropper import NaNDropper
 from openstef_models.transforms.general.selector import Selector
-from openstef_models.transforms.postprocessing import ConfidenceIntervalApplicator, QuantileSorter
+from openstef_models.transforms.postprocessing import (
+    QuantileMomentsAdder,
+    QuantileSorter,
+    ResidualsStandardDeviationAdder,
+)
 from openstef_models.transforms.time_domain import (
     CyclicFeaturesAdder,
     DatetimeFeaturesAdder,
@@ -102,6 +106,13 @@ class EnsembleForecastingWorkflowConfig(BaseConfig):
     quantiles: list[Quantile] = Field(
         default=[Q(0.5)],
         description="List of quantiles to predict for probabilistic forecasting.",
+    )
+
+    stdev_method: Literal["quantiles", "residuals"] = Field(
+        default="quantiles",
+        description="'quantiles' (default) estimates forecast mean and standard deviation from at least two "
+        "forecast quantiles. 'residuals' estimates standard deviation from historical P50 forecast errors "
+        "and supports P50-only forecasts.",
     )
 
     sample_interval: timedelta = Field(
@@ -586,18 +597,14 @@ def create_ensemble_forecasting_workflow(config: EnsembleForecastingWorkflowConf
         ]
     )
 
-    # Postprocessing
-    common_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(
-        transforms=[
-            QuantileSorter(),
-        ]
-    )
-
-    model_specific_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(transforms=[])
-
+    # Correct crossings in base forecasts and in the final combiner forecast.
+    model_specific_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(transforms=[QuantileSorter()])
     combiner_postprocessing: TransformPipeline[ForecastDataset] = TransformPipeline(
         transforms=[
-            ConfidenceIntervalApplicator(quantiles=config.quantiles, add_quantiles_from_std=False),
+            QuantileSorter(),
+            QuantileMomentsAdder()
+            if config.stdev_method == "quantiles"
+            else ResidualsStandardDeviationAdder(quantiles=config.quantiles, add_quantiles_from_std=False),
         ]
     )
 
@@ -638,7 +645,6 @@ def create_ensemble_forecasting_workflow(config: EnsembleForecastingWorkflowConf
             preprocessing=common_preprocessing,
             model_specific_preprocessing=model_specific_preprocessing,
             combiner_preprocessing=combiner_preprocessing,
-            postprocessing=common_postprocessing,
             model_specific_postprocessing=model_specific_postprocessing,
             combiner_postprocessing=combiner_postprocessing,
             forecasters=forecasters,

@@ -177,18 +177,18 @@ forecaster = GBLinearForecaster(
 # ### Postprocessing
 #
 # We add a [`QuantileSorter`](https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.QuantileSorter.html) (ensures quantile ordering) and a
-# [`ConfidenceIntervalApplicator`](https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator.html) (adds confidence interval columns).
+# [`ResidualsStandardDeviationAdder`](https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder.html) (adds confidence interval columns).
 
 # %%
 from openstef_models.transforms.postprocessing import (
-    ConfidenceIntervalApplicator,
     QuantileSorter,
+    ResidualsStandardDeviationAdder,
 )
 
 postprocessing = TransformPipeline(
     transforms=[
         QuantileSorter(),
-        ConfidenceIntervalApplicator(
+        ResidualsStandardDeviationAdder(
             quantiles=quantiles,
             add_quantiles_from_std=False,
         ),

@@ -64,10 +64,23 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
     def transform(self, data: ForecastDataset) -> ForecastDataset:
         quantile_columns = [quantile.format() for quantile in sorted(data.quantiles)]
 
-        # Replace quantile with their sorted values
+        # Sort the finite values without moving missing quantiles to other probability levels.
         predictions = data.data.copy(deep=False)
+        quantile_data = predictions[quantile_columns]
+        values = quantile_data.to_numpy()
+        valid = np.isfinite(quantile_data.to_numpy(dtype=float, na_value=np.nan))
+        if valid.all():
+            sorted_values = np.sort(values, axis=1)
+        else:
+            # Sort finite values first within each row, keeping their original dtype.
+            sort_order = np.lexsort((np.where(valid, values, 0), ~valid), axis=1)
+            packed_values = np.take_along_axis(values, sort_order, axis=1)
+            packed_valid = np.take_along_axis(valid, sort_order, axis=1)
+            sorted_values = values.copy()
+            sorted_values[valid] = packed_values[packed_valid]
+
         predictions[quantile_columns] = pd.DataFrame(
-            data=np.sort(predictions[quantile_columns].values, axis=1),
+            data=sorted_values,
             index=data.index,
             columns=quantile_columns,
         )
