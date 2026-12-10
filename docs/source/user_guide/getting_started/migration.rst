@@ -80,6 +80,7 @@ and hyperparameters are typed per-model objects. This replaces v3's
        model="xgboost",
        sample_interval=timedelta(minutes=15),
        quantiles=[Q(0.1), Q(0.3), Q(0.5), Q(0.7), Q(0.9)],
+       stdev_method="quantiles",
    )
 
 Key improvements:
@@ -121,6 +122,9 @@ Key improvements:
    * - ``quantiles`` (list[float])
      - ``quantiles`` (list[Quantile])
      - Always set; default ``[0.5]``
+   * - (implicit residual-based stdev)
+     - ``stdev_method``
+     - ``"quantiles"`` or ``"residuals"``; see :doc:`/user_guide/guides/probabilistic_forecasting`
    * - ``completeness_threshold``
      - ``completeness_threshold``
      - Same name and semantics
