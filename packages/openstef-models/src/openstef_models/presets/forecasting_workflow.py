@@ -114,21 +114,6 @@ class ForecastingWorkflowConfig(BaseConfig):  # PredictionJob
 
     Defines all parameters needed to set up a forecasting model, including model type,
     hyperparameters, location information, data columns, and feature engineering settings.
-
-    ``stdev_method="quantiles"`` (default) estimates ``forecast_mean`` and
-    ``stdev`` from the available forecast quantiles, without extrapolating
-    the tails. It needs at least two quantile columns; a P50-only forecast
-    raises ValueError. Missing values in individual rows yield NaN moments
-    when too few finite quantiles remain.
-
-    ``stdev_method="residuals"`` learns hour-specific standard deviations
-    from historical target-minus-P50 errors during fitting. It supports
-    P50-only forecasts when enough historical residuals are available, and
-    does not add ``forecast_mean``. The default quantile list is P50-only:
-    configure multiple levels for the default method or select "residuals".
-
-    The residual method also generates configured quantiles assuming normal errors,
-    preserving the previous single-model preset behavior.
     """
 
     kind: Literal["single"] = Field(default="single", description="Discriminator tag for config type.")
@@ -148,9 +133,9 @@ class ForecastingWorkflowConfig(BaseConfig):  # PredictionJob
 
     stdev_method: Literal["quantiles", "residuals"] = Field(
         default="quantiles",
-        description="Standard deviation method: 'quantiles' integrates at least two forecast quantile levels "
-        "and adds forecast_mean; 'residuals' learns historical target-minus-P50 error variability "
-        "during fitting, supports P50-only forecasts, and does not add forecast_mean.",
+        description="'quantiles' (default) estimates forecast mean and standard deviation from at least two "
+        "forecast quantiles. 'residuals' estimates standard deviation from historical P50 forecast errors "
+        "and supports P50-only forecasts.",
     )
 
     sample_interval: timedelta = Field(

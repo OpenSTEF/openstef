@@ -160,7 +160,7 @@ def test_single_quantile_column_raises_actionable_error() -> None:
     )
 
     # Act / Assert
-    with pytest.raises(ValueError, match=r'at least two quantile columns.*stdev_method="residuals"'):
+    with pytest.raises(ValueError, match=r"at least two quantile columns.*ResidualsStandardDeviationAdder"):
         QuantileMomentsAdder().transform(predictions)
 
 

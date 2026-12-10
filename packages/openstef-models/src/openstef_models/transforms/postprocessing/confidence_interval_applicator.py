@@ -5,32 +5,15 @@
 """Deprecated import path for the residual-based standard deviation transform."""
 
 import warnings
-from typing import TYPE_CHECKING
 
 from openstef_models.transforms.postprocessing.residuals_standard_deviation_adder import ResidualsStandardDeviationAdder
 
-if TYPE_CHECKING:
-    ConfidenceIntervalApplicator = ResidualsStandardDeviationAdder
+warnings.warn(
+    "ConfidenceIntervalApplicator is deprecated; use ResidualsStandardDeviationAdder instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
-
-def __getattr__(name: str) -> type[ResidualsStandardDeviationAdder]:
-    """Resolve the legacy name to the same class and warn on access.
-
-    The alias is resolved lazily so importing the new name does not warn.
-    Keeping this module also allows old pickle class references to resolve.
-
-    Raises:
-        AttributeError: If the requested name is not the legacy class name.
-    """
-    if name == "ConfidenceIntervalApplicator":
-        warnings.warn(
-            "ConfidenceIntervalApplicator is deprecated; use ResidualsStandardDeviationAdder instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return ResidualsStandardDeviationAdder
-    message = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(message)
-
+ConfidenceIntervalApplicator = ResidualsStandardDeviationAdder
 
 __all__ = ["ConfidenceIntervalApplicator"]

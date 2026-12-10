@@ -4,6 +4,7 @@
 
 import importlib
 import pickle
+import sys
 import warnings
 from typing import cast
 
@@ -22,13 +23,20 @@ from openstef_models.transforms.postprocessing import ResidualsStandardDeviation
         "openstef_models.transforms.postprocessing.confidence_interval_applicator",
     ],
 )
-def test_old_import_is_same_class_with_deprecation_warning(module_name: str) -> None:
+def test_old_import_is_same_class_with_deprecation_warning(module_name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
-    module = importlib.import_module(module_name)
+    if module_name.endswith(".confidence_interval_applicator"):
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
 
     # Act
-    with pytest.warns(DeprecationWarning, match="use ResidualsStandardDeviationAdder"):
+    if module_name.endswith(".confidence_interval_applicator"):
+        with pytest.warns(DeprecationWarning, match="use ResidualsStandardDeviationAdder"):
+            module = importlib.import_module(module_name)
         legacy_class = module.ConfidenceIntervalApplicator
+    else:
+        module = importlib.import_module(module_name)
+        with pytest.warns(DeprecationWarning, match="use ResidualsStandardDeviationAdder"):
+            legacy_class = module.ConfidenceIntervalApplicator
 
     # Assert
     assert legacy_class is ResidualsStandardDeviationAdder
@@ -74,7 +82,10 @@ def test_fitted_pickle_using_legacy_class_path_restores_predictions() -> None:
     legacy_payload = payload.replace(new_reference, old_reference)
 
     # Act
-    with pytest.warns(DeprecationWarning, match="ConfidenceIntervalApplicator"):
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="ConfidenceIntervalApplicator is deprecated", category=DeprecationWarning
+        )
         restored = cast(ResidualsStandardDeviationAdder, pickle.loads(legacy_payload))  # noqa: S301 - locally created data
     actual = restored.transform(forecasts)
 

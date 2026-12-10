@@ -34,9 +34,9 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
     endpoints. Missing interior quantiles are skipped, so the surrounding
     valid levels become adjacent. The tails outside the span are not
     extrapolated. Both outputs are NaN if too few quantiles are finite, the
-    span is zero, or a quantile crossing remains. An input dataset with only
-    one quantile column raises ValueError instead: use at least two levels or
-    select ``stdev_method="residuals"`` in the forecasting workflow config.
+    span is zero, or a quantile crossing remains. An input dataset with
+    fewer than two quantile columns raises ValueError. For P50-only forecasts,
+    use ``ResidualsStandardDeviationAdder``.
 
     Example:
         >>> import pandas as pd
@@ -111,14 +111,13 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
         """Add moments to rows with sufficient usable quantiles.
 
         Raises:
-            ValueError: If the dataset contains only one quantile column.
+            ValueError: If the dataset contains fewer than two quantile columns.
         """
         quantiles = sorted(data.quantiles)
-        if len(quantiles) == 1:
+        if len(quantiles) < self._MIN_QUANTILES_FOR_INTEGRATION:
             raise ValueError(
                 "QuantileMomentsAdder requires at least two quantile columns. "
-                'Configure multiple quantile levels or use stdev_method="residuals" '
-                "in the forecasting workflow config for P50-only forecasts."
+                "For P50-only forecasts, use ResidualsStandardDeviationAdder."
             )
         probabilities = np.asarray(quantiles, dtype=float)
         columns = [quantile.format() for quantile in quantiles]
