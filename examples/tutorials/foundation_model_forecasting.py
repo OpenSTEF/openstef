@@ -104,7 +104,7 @@ logger = setup_notebook_logging(
 # %%
 from openstef_foundation_models.models import CheckpointVariant, Chronos2
 
-CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+CHRONOS2_SMALL_REVISION = "a34c91b67e90bdf83b74c7632243ae4c6526042b"
 
 catalog = {
     # Default: base model, dynamic shapes.
@@ -154,7 +154,7 @@ print(local_config.checkpoint)
 # | Hardware | Install | Provider chosen | Notes |
 # | --- | --- | --- | --- |
 # | NVIDIA GPU | `[gpu]` | CUDA, then CPU | Fastest option. The extra installs the CUDA 13 / cuDNN 9 wheels. |
-# | Apple Silicon | `[cpu]` | CoreML, then CPU | Needs a static-shape checkpoint (`CheckpointVariant.STATIC` or `recommended()`). |
+# | Apple Silicon | `[cpu]` | CoreML, then CPU | The default dynamic checkpoint runs on CPU. For CoreML, pass `CheckpointVariant.STATIC`, which accepts only its frozen 7-day window. |
 # | AMD GPU | `[cpu]` | CPU | No supported GPU provider today, so it runs on CPU. See "Extend the backend" below. |
 # | CPU only | `[cpu]` | CPU | Prefer `Chronos2.SMALL`, and an `int8` checkpoint where one is published. |
 #
@@ -231,6 +231,37 @@ print(f"Forecast rows: {len(forecast.data)}  quantiles: {forecast.quantiles}")
 # in the `providers` list, or implement your own `InferenceBackend`. OpenSTEF does not test
 # these paths, so their quality is on you; ROCm in particular is niche and unsupported. See the
 # {doc}`API reference </api/foundation_models>` for the protocol.
+
+# %% [markdown]
+# ## Set the context window
+#
+# The context window comes from the checkpoint: the small model reads 60 days of history. Override
+# it with `Chronos2HyperParams(context_length=...)`. The context must be a whole number of
+# 4-hour output patches (16 samples at 15 minutes) and cannot exceed the checkpoint maximum.
+#
+# The forecast horizon is not a setting. It is derived from your lead times: the smallest whole number
+# of 4-hour patches strictly longer than the lead, so a 2-hour lead runs a 4-hour graph and a 4-hour
+# lead runs an 8-hour graph. Lead times must be whole 15-minute samples and below the checkpoint
+# maximum: 14 days on dynamic checkpoints. A static-shape checkpoint (`CheckpointVariant.STATIC`)
+# freezes both the context and the horizon at 7 days, so it accepts only its own sizes.
+
+# %%
+from openstef_foundation_models.models.forecasting import Chronos2HyperParams
+
+short_context_workflow = create_forecasting_workflow(
+    ForecastingWorkflowConfig(
+        checkpoint=Chronos2.SMALL.checkpoint(),
+        quantiles=[Q(0.5)],
+        horizons=[HORIZON],
+        target_column="load",
+        selected_features=Include("load"),
+        chronos2_hyperparams=Chronos2HyperParams(context_length=timedelta(days=14)),
+        backend=OnnxBackendConfig(providers=[CpuProvider()]),
+    ),
+)
+short_context_forecast = short_context_workflow.predict(demo_window, forecast_start=demo_origins[0])
+print(f"Forecast rows with a 14-day context: {len(short_context_forecast.data)}")
+
 
 # %% [markdown]
 # ## Batch many windows

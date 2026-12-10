@@ -5,7 +5,7 @@
 """Foundation-model artifacts: checkpoints and forecasters.
 
 The published-checkpoint catalog is re-exported here so users select a checkpoint
-with one short import — ``Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)`` —
+with one short import — ``Chronos2.BASE.checkpoint()`` —
 without reaching into a submodule.
 """
 

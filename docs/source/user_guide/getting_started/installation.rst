@@ -13,12 +13,17 @@ OpenSTEF 4.0 is designed with a modular architecture that allows you to install 
 System Requirements
 ===================
 
-* Python 3.12 or higher (Python 3.13, 3.14, and 3.15 supported)
+* Python 3.12 or higher (Python 3.13 and 3.14 supported)
 * 64-bit operating system (Windows, macOS, or Linux)
 
 .. note::
    OpenSTEF 4.0 requires Python 3.12+ for optimal performance and modern type safety features. 
    If you need Python 3.10/3.11 support, consider using OpenSTEF 3.x.
+
+.. note::
+   The ``openstef-foundation-models`` package requires Python <3.15. If you need
+   Python 3.15+, you can still use the other OpenSTEF packages, but foundation-model
+   forecasters will not be available.
 
 Package Overview
 ================
@@ -213,25 +218,34 @@ a resolver refuses to install both at once.
 
    * - Package
      - CPU (default)
-     - GPU (CUDA; Linux/Windows)
+     - GPU (CUDA 13; Linux/Windows)
    * - ``openstef-foundation-models``
      - ``[cpu]`` (onnxruntime)
-     - ``[gpu]`` (onnxruntime-gpu)
+     - ``[gpu]`` (onnxruntime-gpu + NVIDIA CUDA 13 / cuDNN 9 wheels)
    * - ``openstef-models``
      - ``[xgb-cpu]``
      - ``[xgb-gpu]``
+
+.. warning::
+
+   The ``[gpu]`` extra for ``openstef-foundation-models`` now installs NVIDIA CUDA 13
+   wheels (previously CUDA 12). If your environment or hardware only supports CUDA 12,
+   you may need to pin an older version of ``openstef-foundation-models`` or update your
+   CUDA toolkit.
 
 .. code-block:: bash
 
     # CPU build (works on every platform; the flavour the meta-package ships)
     pip install "openstef-foundation-models[cpu]"
 
-    # GPU build (CUDA-enabled Linux or Windows only)
+    # GPU build (CUDA 13; Linux or Windows only)
     pip install "openstef-foundation-models[gpu]"
 
 The ``openstef`` meta-package (and its ``[all]`` extra) always selects the CPU builds.
-For GPU, install the component package directly with its ``[gpu]`` extra. GPU wheels are
-published for Linux and Windows with CUDA; there is no GPU build for macOS.
+For GPU, install the component package directly with its ``[gpu]`` extra. The ``[gpu]``
+extra pulls the matching NVIDIA CUDA 13 and cuDNN 9 wheels automatically, so no system
+CUDA install is required. GPU wheels are published for Linux and Windows; there is no
+GPU build for macOS.
 
 Feature extras are additive — combine as many as you need:
 
@@ -280,7 +294,7 @@ A plain ``uv sync`` installs the default ``dev`` group: every workspace package 
 editable mode plus the full toolbelt (test, lint, type-check, notebooks, docs). One
 command, no ``--all-groups`` or ``--all-packages`` needed.
 
-For a GPU development environment (CUDA; Linux/Windows), swap the runtime flavour:
+For a GPU development environment (CUDA 13; Linux/Windows), swap the runtime flavour:
 
 .. code-block:: bash
 
@@ -334,6 +348,11 @@ If you see a Python version error:
     ERROR: Package 'openstef' requires a different Python: 3.11.0 not in '>=3.12,<4.0'
 
 Upgrade to Python 3.12 or higher. We recommend using `pyenv <https://github.com/pyenv/pyenv>`_ or `conda <https://conda.io/>`_ to manage Python versions.
+
+.. note::
+   The ``openstef-foundation-models`` package has a tighter upper bound (Python <3.15).
+   If you are on Python 3.15+, you can still install the other OpenSTEF packages but
+   must omit the ``[foundation-models]`` and ``[all]`` extras.
 
 **Package Not Found**
 
