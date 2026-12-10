@@ -55,7 +55,7 @@ logger = setup_notebook_logging(
 # | **Energy Domain** | {class}`~openstef_models.transforms.energy_domain.WindPowerFeatureAdder` | Power curve estimation |
 # | **General** | {class}`~openstef_models.transforms.general.Imputer`, {class}`~openstef_models.transforms.general.Scaler`, {class}`~openstef_models.transforms.general.OutlierHandler`, {class}`~openstef_models.transforms.general.SampleWeighter`, {class}`~openstef_models.transforms.general.Selector`, {class}`~openstef_models.transforms.general.Shifter`, {class}`~openstef_models.transforms.general.DimensionalityReducer`, {class}`~openstef_models.transforms.general.EmptyFeatureRemover`, {class}`~openstef_models.transforms.general.Flagger`, {class}`~openstef_models.transforms.general.NaNDropper` | Data cleaning & normalization |
 # | **Validation** | {class}`~openstef_models.transforms.validation.CompletenessChecker`, {class}`~openstef_models.transforms.validation.FlatlineChecker`, {class}`~openstef_models.transforms.validation.InputConsistencyChecker` | Data quality gates |
-# | **Postprocessing** | {class}`~openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator`, {class}`~openstef_models.transforms.postprocessing.IsotonicQuantileCalibrator`, {class}`~openstef_models.transforms.postprocessing.QuantileSorter` | Forecast output refinement |
+# | **Postprocessing** | {class}`~openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder`, {class}`~openstef_models.transforms.postprocessing.IsotonicQuantileCalibrator`, {class}`~openstef_models.transforms.postprocessing.QuantileSorter` | Forecast output refinement |
 #
 # This tutorial demonstrates each group with real data, explains *why* each transform
 # matters for energy forecasting, and shows how to build your own.
@@ -978,7 +978,7 @@ except MissingColumnsError as e:
 #
 # | Transform | What it does | API Reference |
 # |-----------|-------------|---------------|
-# | {class}`~openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator` | Adds prediction intervals from quantile residuals | {class}`~openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator` |
+# | {class}`~openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder` | Adds prediction intervals from quantile residuals | {class}`~openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder` |
 # | {class}`~openstef_models.transforms.postprocessing.IsotonicQuantileCalibrator` | Calibrates quantiles via isotonic regression | {class}`~openstef_models.transforms.postprocessing.IsotonicQuantileCalibrator` |
 # | {class}`~openstef_models.transforms.postprocessing.QuantileSorter` | Ensures q10 ≤ q50 ≤ q90 | {class}`~openstef_models.transforms.postprocessing.QuantileSorter` |
 #
@@ -987,11 +987,11 @@ except MissingColumnsError as e:
 # ```python
 # from openstef_core.mixins import TransformPipeline
 # from openstef_models.transforms.postprocessing import (
-#     ConfidenceIntervalApplicator, QuantileSorter,
+#     ResidualsStandardDeviationAdder, QuantileSorter,
 # )
 #
 # postprocess = TransformPipeline(transforms=[
-#     ConfidenceIntervalApplicator(quantiles=[0.1, 0.5, 0.9]),
+#     ResidualsStandardDeviationAdder(quantiles=[0.1, 0.5, 0.9]),
 #     QuantileSorter(),
 # ])
 # calibrated = postprocess.fit_transform(forecast_dataset)
@@ -1126,8 +1126,8 @@ import numpy as np
 from openstef_core.datasets import ForecastDataset
 from openstef_core.types import Quantile
 from openstef_models.transforms.postprocessing import (
-    ConfidenceIntervalApplicator,
     QuantileSorter,
+    ResidualsStandardDeviationAdder,
 )
 
 # Create a synthetic forecast: median prediction = load + small noise
@@ -1148,7 +1148,7 @@ forecast_dataset = ForecastDataset(data=forecast_df, sample_interval=sample.samp
 quantiles = [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
 postprocessing = TransformPipeline(
     transforms=[
-        ConfidenceIntervalApplicator(quantiles=quantiles),
+        ResidualsStandardDeviationAdder(quantiles=quantiles),
         QuantileSorter(),
     ]
 )

@@ -603,7 +603,7 @@ the files, so this validates the wiring without a model present.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2026-12-07 12:38:25.652480631 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at &quot;/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; because filename &quot;5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2026-12-10 13:16:01.199075959 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at &quot;/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; because filename &quot;5620e0c7-8062-4dce-aeb7-520c7ef76171&quot; did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>kind=&#39;local&#39; path=PosixPath(&#39;artifacts/chronos-2.onnx&#39;) metadata_path=PosixPath(&#39;artifacts/chronos-2.metadata.json&#39;)
@@ -703,28 +703,28 @@ including this docs build, then forecast one short window to confirm the wiring 
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:26,592][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.onnx &quot;HTTP/1.1 302 Found&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:02,120][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.onnx &quot;HTTP/1.1 302 Found&quot;
 </pre></div>
 </div>
 <div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:26,617][INFO] HTTP Request: GET https://huggingface.co/api/models/OpenSTEF/chronos-2-small-onnx/xet-read-token/a34c91b67e90bdf83b74c7632243ae4c6526042b &quot;HTTP/1.1 200 OK&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:02,198][INFO] HTTP Request: GET https://huggingface.co/api/models/OpenSTEF/chronos-2-small-onnx/xet-read-token/a34c91b67e90bdf83b74c7632243ae4c6526042b &quot;HTTP/1.1 200 OK&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:27,942][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json &quot;HTTP/1.1 307 Temporary Redirect&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:05,793][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json &quot;HTTP/1.1 307 Temporary Redirect&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:27,954][INFO] HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fa34c91b67e90bdf83b74c7632243ae4c6526042b%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:05,881][INFO] HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fa34c91b67e90bdf83b74c7632243ae4c6526042b%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:27,967][INFO] HTTP Request: GET https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fa34c91b67e90bdf83b74c7632243ae4c6526042b%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:05,888][INFO] HTTP Request: GET https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fa34c91b67e90bdf83b74c7632243ae4c6526042b%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:27,969][INFO] Using explicit execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39;.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:05,889][INFO] Using explicit execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39;.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,246][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,157][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>is_fitted: True  quantiles: [0.5]
@@ -786,19 +786,19 @@ freezes both the context and the horizon at 7 days, so it accepts only its own s
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,586][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/main/chronos-2-small.onnx &quot;HTTP/1.1 302 Found&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,527][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/main/chronos-2-small.onnx &quot;HTTP/1.1 302 Found&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,609][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/main/chronos-2-small.metadata.json &quot;HTTP/1.1 307 Temporary Redirect&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,598][INFO] HTTP Request: HEAD https://huggingface.co/OpenSTEF/chronos-2-small-onnx/resolve/main/chronos-2-small.metadata.json &quot;HTTP/1.1 307 Temporary Redirect&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,621][INFO] HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fmain%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,688][INFO] HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/OpenSTEF/chronos-2-small-onnx/a34c91b67e90bdf83b74c7632243ae4c6526042b/chronos-2-small.metadata.json?%2FOpenSTEF%2Fchronos-2-small-onnx%2Fresolve%2Fmain%2Fchronos-2-small.metadata.json=&amp;etag=%229ada802fdfab7888c83bb74f3e4a1c2b506a2ec9%22 &quot;HTTP/1.1 200 OK&quot;
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,622][INFO] Using explicit execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39;.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,689][INFO] Using explicit execution-provider chain [&#39;CPUExecutionProvider&#39;] for checkpoint &#39;chronos2&#39;.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-07 12:38:28,858][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-10 13:16:06,913][INFO] ONNX Runtime session built; realized providers: [&#39;CPUExecutionProvider&#39;].
 </pre></div>
 </div>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Forecast rows with a 14-day context: 673

@@ -649,9 +649,9 @@ model training, and evaluation on a held-out test split.</p>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Training metrics:
    quantile        R2  observed_probability
-0       0.5  0.416210              0.153009
-1       0.1 -0.946555              0.009722
-2       0.9  0.730739              0.384954
+0       0.5  0.420601              0.155324
+1       0.1 -0.942450              0.009722
+2       0.9  0.731093              0.382870
 </pre></div>
 </div>
 </div>
@@ -702,10 +702,12 @@ Quantiles:     [0.5, 0.1, 0.9]
       <th>quantile_P10</th>
       <th>quantile_P90</th>
       <th>load</th>
+      <th>forecast_mean</th>
       <th>stdev</th>
     </tr>
     <tr>
       <th>timestamp</th>
+      <th></th>
       <th></th>
       <th></th>
       <th></th>
@@ -716,43 +718,48 @@ Quantiles:     [0.5, 0.1, 0.9]
   <tbody>
     <tr>
       <th>2024-04-21 22:45:00+00:00</th>
-      <td>342716.75000</td>
-      <td>23684.703125</td>
-      <td>364837.65625</td>
+      <td>340213.59375</td>
+      <td>24535.640625</td>
+      <td>362163.68750</td>
       <td>353333.333333</td>
-      <td>46625.729941</td>
+      <td>266781.628906</td>
+      <td>140147.567640</td>
     </tr>
     <tr>
       <th>2024-04-21 23:00:00+00:00</th>
-      <td>329804.18750</td>
-      <td>4413.640625</td>
-      <td>359091.59375</td>
+      <td>327566.87500</td>
+      <td>5112.656250</td>
+      <td>356758.65625</td>
       <td>336666.666667</td>
-      <td>44627.053892</td>
+      <td>254251.265625</td>
+      <td>144333.094758</td>
     </tr>
     <tr>
       <th>2024-04-21 23:15:00+00:00</th>
-      <td>327034.21875</td>
-      <td>-2685.656250</td>
-      <td>356014.75000</td>
+      <td>324882.96875</td>
+      <td>-2065.312500</td>
+      <td>353615.12500</td>
       <td>323333.333333</td>
-      <td>44627.053892</td>
+      <td>250328.937500</td>
+      <td>146191.228458</td>
     </tr>
     <tr>
       <th>2024-04-21 23:30:00+00:00</th>
-      <td>318828.87500</td>
-      <td>-17467.671875</td>
-      <td>348396.40625</td>
+      <td>316893.87500</td>
+      <td>-16896.484375</td>
+      <td>346050.53125</td>
       <td>323333.333333</td>
-      <td>44627.053892</td>
+      <td>240735.449219</td>
+      <td>149219.378220</td>
     </tr>
     <tr>
       <th>2024-04-21 23:45:00+00:00</th>
-      <td>312842.78125</td>
-      <td>-29197.515625</td>
-      <td>343152.31250</td>
+      <td>310993.96875</td>
+      <td>-28620.828125</td>
+      <td>340712.03125</td>
       <td>316666.666667</td>
-      <td>44627.053892</td>
+      <td>233519.785156</td>
+      <td>151832.454536</td>
     </tr>
   </tbody>
 </table>
@@ -794,7 +801,7 @@ confidence bands in a single interactive chart.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/aaf65b3096349fa80a0639822adff488ad651c69d9fcde22317a7799aa8082ce.png" src="../_images/aaf65b3096349fa80a0639822adff488ad651c69d9fcde22317a7799aa8082ce.png" />
+<img alt="../_images/84420ea535625e1f38648158908d603f607cacd03f617371ef701127bb468791.png" src="../_images/84420ea535625e1f38648158908d603f607cacd03f617371ef701127bb468791.png" />
 </div>
 </div>
 </section>

@@ -6,7 +6,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>openstef_models.transforms.postprocessing.confidence_interval_applicator &#8212; OpenSTEF 0.0.0 documentation</title>
+    <title>openstef_models.transforms.postprocessing.residuals_standard_deviation_adder &#8212; OpenSTEF 0.0.0 documentation</title>
   
   
   
@@ -406,7 +406,7 @@ mermaid.initialize(
 
 window.addEventListener("load", load);
 window.runMermaid = runMermaid;</script>
-    <script>DOCUMENTATION_OPTIONS.pagename = '_modules/openstef_models/transforms/postprocessing/confidence_interval_applicator';</script>
+    <script>DOCUMENTATION_OPTIONS.pagename = '_modules/openstef_models/transforms/postprocessing/residuals_standard_deviation_adder';</script>
     <script>
         DOCUMENTATION_OPTIONS.theme_version = '0.24.0';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = '_static/versions.json';
@@ -774,7 +774,7 @@ window.runMermaid = runMermaid;</script>
     
     <li class="breadcrumb-item"><a href="../../../index.html" class="nav-link">Module code</a></li>
     
-    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">openstef_models.transforms.postprocessing.confidence_interval_applicator</span></li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">openstef_models.transforms.postprocessing.residuals_standard_deviation_adder</span></li>
   </ul>
 </nav>
 </div>
@@ -791,7 +791,7 @@ window.runMermaid = runMermaid;</script>
 <div id="searchbox"></div>
                 <article class="bd-article">
                   
-  <h1>Source code for openstef_models.transforms.postprocessing.confidence_interval_applicator</h1><div class="highlight"><pre>
+  <h1>Source code for openstef_models.transforms.postprocessing.residuals_standard_deviation_adder</h1><div class="highlight"><pre>
 <span></span><span class="c1"># SPDX-FileCopyrightText: 2025 Contributors to the OpenSTEF project &lt;openstef@lfenergy.org&gt;</span>
 <span class="c1">#</span>
 <span class="c1"># SPDX-License-Identifier: MPL-2.0</span>
@@ -818,13 +818,14 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_core.utils.invariants</span><span class="w"> </span><span class="kn">import</span> <span class="n">not_none</span>
 
 
-<div class="viewcode-block" id="ConfidenceIntervalApplicator">
-<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.confidence_interval_applicator.ConfidenceIntervalApplicator.html#openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">ConfidenceIntervalApplicator</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">,</span> <span class="n">Transform</span><span class="p">[</span><span class="n">ForecastDataset</span><span class="p">,</span> <span class="n">ForecastDataset</span><span class="p">]):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Add quantile predictions to forecasts based on learned uncertainty patterns.</span>
+<div class="viewcode-block" id="ResidualsStandardDeviationAdder">
+<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder.html#openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">ResidualsStandardDeviationAdder</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">,</span> <span class="n">Transform</span><span class="p">[</span><span class="n">ForecastDataset</span><span class="p">,</span> <span class="n">ForecastDataset</span><span class="p">]):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Add standard deviation learned from historical forecast residuals.</span>
 
 <span class="sd">    This transform learns hour-specific uncertainty from fit errors and applies</span>
-<span class="sd">    it to new predictions to generate probabilistic forecasts.</span>
+<span class="sd">    it to new predictions as ``stdev``. It can optionally generate quantiles</span>
+<span class="sd">    under a normal-distribution assumption, but does not add ``forecast_mean``.</span>
 
 <span class="sd">    **How it works:**</span>
 
@@ -857,7 +858,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Example:</span>
 <span class="sd">        &gt;&gt;&gt; from openstef_core.types import LeadTime, Quantile</span>
 <span class="sd">        &gt;&gt;&gt; from datetime import timedelta</span>
-<span class="sd">        &gt;&gt;&gt; applicator = ConfidenceIntervalApplicator(</span>
+<span class="sd">        &gt;&gt;&gt; applicator = ResidualsStandardDeviationAdder(</span>
 <span class="sd">        ...     quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)]</span>
 <span class="sd">        ... )</span>
 <span class="sd">        &gt;&gt;&gt; applicator.fit((validation_data, validation_predictions))  # doctest: +SKIP</span>
@@ -881,8 +882,8 @@ window.runMermaid = runMermaid;</script>
     <span class="n">_is_fitted</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">PrivateAttr</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">_logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">PrivateAttr</span><span class="p">()</span>
 
-<div class="viewcode-block" id="ConfidenceIntervalApplicator.model_post_init">
-<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.confidence_interval_applicator.ConfidenceIntervalApplicator.html#openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator.model_post_init">[docs]</a>
+<div class="viewcode-block" id="ResidualsStandardDeviationAdder.model_post_init">
+<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder.html#openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder.model_post_init">[docs]</a>
     <span class="nd">@override</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">model_post_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">_context</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span></div>
@@ -904,8 +905,8 @@ window.runMermaid = runMermaid;</script>
     <span class="k">def</span><span class="w"> </span><span class="nf">is_fitted</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_is_fitted</span>
 
-<div class="viewcode-block" id="ConfidenceIntervalApplicator.fit">
-<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.confidence_interval_applicator.ConfidenceIntervalApplicator.html#openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator.fit">[docs]</a>
+<div class="viewcode-block" id="ResidualsStandardDeviationAdder.fit">
+<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder.html#openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder.fit">[docs]</a>
     <span class="nd">@override</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">fit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">ForecastDataset</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_is_fitted</span> <span class="o">=</span> <span class="kc">False</span>
@@ -980,8 +981,8 @@ window.runMermaid = runMermaid;</script>
 
         <span class="k">return</span> <span class="n">forecast</span><span class="o">.</span><span class="n">_copy_with_data</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>  <span class="c1"># noqa: SLF001 - safe - invariant preserved</span>
 
-<div class="viewcode-block" id="ConfidenceIntervalApplicator.transform">
-<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.confidence_interval_applicator.ConfidenceIntervalApplicator.html#openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator.transform">[docs]</a>
+<div class="viewcode-block" id="ResidualsStandardDeviationAdder.transform">
+<a class="viewcode-back" href="../../../../api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder.html#openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder.transform">[docs]</a>
     <span class="nd">@override</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">transform</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">ForecastDataset</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ForecastDataset</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_is_fitted</span><span class="p">:</span>
@@ -1069,7 +1070,7 @@ window.runMermaid = runMermaid;</script>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">stdev_near</span><span class="p">,</span> <span class="n">stdev_far</span><span class="p">)</span>
 
 
-<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;ConfidenceIntervalApplicator&quot;</span><span class="p">]</span>
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;ResidualsStandardDeviationAdder&quot;</span><span class="p">]</span>
 </pre></div>
 
                 </article>

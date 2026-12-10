@@ -32,7 +32,9 @@ Submodules
    openstef_models.transforms.postprocessing.confidence_interval_applicator
    openstef_models.transforms.postprocessing.conformalized_quantile_calibrator
    openstef_models.transforms.postprocessing.isotonic_quantile_calibrator
+   openstef_models.transforms.postprocessing.quantile_moments_adder
    openstef_models.transforms.postprocessing.quantile_sorter
+   openstef_models.transforms.postprocessing.residuals_standard_deviation_adder
 
 
 
@@ -49,7 +51,9 @@ Classes
    ConfidenceIntervalApplicator
    ConformalizedQuantileCalibrator
    IsotonicQuantileCalibrator
+   QuantileMomentsAdder
    QuantileSorter
+   ResidualsStandardDeviationAdder
 
 
 

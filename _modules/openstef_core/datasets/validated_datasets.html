@@ -1032,7 +1032,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    forecasts with uncertainty quantification.</span>
 
 <span class="sd">    Invariants:</span>
-<span class="sd">        - All columns must be valid quantile strings (e.g., &#39;quantile_P10&#39;)</span>
+<span class="sd">        - Forecast quantile columns use valid quantile strings (e.g., &#39;quantile_P10&#39;)</span>
 <span class="sd">        - Inherits all TimeSeriesDataset guarantees (sorted timestamps, consistent intervals)</span>
 
 <span class="sd">    Attrs:</span>
@@ -1080,6 +1080,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">is_sorted</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">check_frequency</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">standard_deviation_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;stdev&quot;</span><span class="p">,</span>
+        <span class="n">forecast_mean_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;forecast_mean&quot;</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="s2">&quot;forecast_start&quot;</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">attrs</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">forecast_start</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;forecast_start&quot;</span><span class="p">])</span>
@@ -1087,6 +1088,7 @@ window.runMermaid = runMermaid;</script>
             <span class="bp">self</span><span class="o">.</span><span class="n">forecast_start</span> <span class="o">=</span> <span class="n">forecast_start</span> <span class="k">if</span> <span class="n">forecast_start</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">data</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="o">.</span><span class="n">to_pydatetime</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">target_column</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;target_column&quot;</span><span class="p">,</span> <span class="n">target_column</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">standard_deviation_column</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;standard_deviation_column&quot;</span><span class="p">,</span> <span class="n">standard_deviation_column</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;forecast_mean_column&quot;</span><span class="p">,</span> <span class="n">forecast_mean_column</span><span class="p">)</span>
 
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span>
             <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span>
@@ -1097,7 +1099,7 @@ window.runMermaid = runMermaid;</script>
             <span class="n">check_frequency</span><span class="o">=</span><span class="n">check_frequency</span><span class="p">,</span>
         <span class="p">)</span>
 
-        <span class="n">exclude_columns</span> <span class="o">=</span> <span class="p">{</span><span class="n">target_column</span><span class="p">,</span> <span class="n">standard_deviation_column</span><span class="p">}</span>
+        <span class="n">exclude_columns</span> <span class="o">=</span> <span class="p">{</span><span class="bp">self</span><span class="o">.</span><span class="n">target_column</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">standard_deviation_column</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span><span class="p">}</span>
         <span class="n">quantile_feature_names</span> <span class="o">=</span> <span class="p">[</span><span class="n">col</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">feature_names</span> <span class="k">if</span> <span class="n">col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">exclude_columns</span><span class="p">]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="n">Quantile</span><span class="o">.</span><span class="n">is_valid_quantile_string</span><span class="p">(</span><span class="n">col</span><span class="p">)</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">quantile_feature_names</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;All feature names must be valid quantile strings.&quot;</span><span class="p">)</span>
@@ -1178,6 +1180,20 @@ window.runMermaid = runMermaid;</script>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">standard_deviation_column</span><span class="p">]</span>
 
     <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">forecast_mean_series</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Extract the forecast mean series if it exists.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Time series containing forecast mean values with original datetime index.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            MissingColumnsError: If the forecast mean column is not found.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">MissingColumnsError</span><span class="p">(</span><span class="n">missing_columns</span><span class="o">=</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span><span class="p">])</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span><span class="p">]</span>
+
+    <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">quantiles_data</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Extract DataFrame containing only the quantile forecast columns.</span>
 
@@ -1218,6 +1234,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">df</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;target_column&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_column</span>
         <span class="n">df</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;forecast_start&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">forecast_start</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()</span>
         <span class="n">df</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;standard_deviation_column&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">standard_deviation_column</span>
+        <span class="n">df</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;forecast_mean_column&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">forecast_mean_column</span>
         <span class="k">return</span> <span class="n">df</span></div>
 
 

@@ -976,9 +976,29 @@ of your data (e.g., 15 minutes, 1 hour). It defaults to 15 minutes if not specif
 <ol class="arabic simple">
 <li><p><strong>Preprocessing</strong>: New data passes through the same preprocessing pipeline used during training, ensuring feature consistency.</p></li>
 <li><p><strong>Forecaster.predict()</strong>: The model generates raw predictions.</p></li>
-<li><p><strong>Postprocessing</strong>: A separate <a class="reference internal" href="../../api/generated/openstef_core.mixins.TransformPipeline.html#openstef_core.mixins.TransformPipeline" title="openstef_core.mixins.transform.TransformPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TransformPipeline</span></code></a> applies quantile sorting (via <code class="xref py py-class docutils literal notranslate"><span class="pre">QuantileSorter</span></code>) and confidence interval construction (via <code class="xref py py-class docutils literal notranslate"><span class="pre">ConfidenceIntervalApplicator</span></code>).</p></li>
+<li><p><strong>Postprocessing</strong>: A separate <a class="reference internal" href="../../api/generated/openstef_core.mixins.TransformPipeline.html#openstef_core.mixins.TransformPipeline" title="openstef_core.mixins.transform.TransformPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TransformPipeline</span></code></a> applies quantile sorting (via <code class="xref py py-class docutils literal notranslate"><span class="pre">QuantileSorter</span></code>) and the configured standard deviation method (see below).</p></li>
 <li><p><strong>Callbacks</strong>: The final <a class="reference internal" href="../../api/generated/openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><code class="xref py py-class docutils literal notranslate"><span class="pre">ForecastDataset</span></code></a> is passed to callbacks for logging or downstream delivery.</p></li>
 </ol>
+</section>
+<section id="choosing-a-standard-deviation-method">
+<h2>Choosing a Standard Deviation Method<a class="headerlink" href="#choosing-a-standard-deviation-method" title="Link to this heading">#</a></h2>
+<p>Both <code class="docutils literal notranslate"><span class="pre">ForecastingWorkflowConfig</span></code> and <code class="docutils literal notranslate"><span class="pre">EnsembleForecastingWorkflowConfig</span></code>
+accept <code class="docutils literal notranslate"><span class="pre">stdev_method=&quot;quantiles&quot;</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">stdev_method=&quot;residuals&quot;</span></code>.</p>
+<ul class="simple">
+<li><p><strong>Quantiles</strong>: <code class="docutils literal notranslate"><span class="pre">QuantileMomentsAdder</span></code> estimates <code class="docutils literal notranslate"><span class="pre">forecast_mean</span></code> and <code class="docutils literal notranslate"><span class="pre">stdev</span></code>
+from the sorted forecast quantiles at their actual probability levels.
+Each row uses its available range; endpoints are not fixed to P05 and P95,
+and missing tails are not extrapolated. At least two quantile columns are
+required. A dataset containing only P50 raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>. Within a
+multi-quantile dataset, rows with insufficient finite values or remaining
+crossings receive NaN moments.</p></li>
+<li><p><strong>Residuals</strong>: <code class="docutils literal notranslate"><span class="pre">ResidualsStandardDeviationAdder</span></code> learns hour-specific
+standard deviations from historical target-minus-P50 errors during fitting.
+This supports P50-only forecasts if enough historical residuals are available.
+It does not calculate <code class="docutils literal notranslate"><span class="pre">forecast_mean</span></code>; P50 remains the median.</p></li>
+</ul>
+<p>For P50-only forecasts, set <code class="docutils literal notranslate"><span class="pre">stdev_method=&quot;residuals&quot;</span></code> to use
+<code class="docutils literal notranslate"><span class="pre">ResidualsStandardDeviationAdder</span></code>.</p>
 </section>
 <section id="model-reuse">
 <h2>Model Reuse<a class="headerlink" href="#model-reuse" title="Link to this heading">#</a></h2>
@@ -1067,6 +1087,7 @@ of your data (e.g., 15 minutes, 1 hour). It defaults to 15 minutes if not specif
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-containment-hierarchy">The Containment Hierarchy</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#data-requirements">Data Requirements</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-fit-predict-lifecycle">The Fit/Predict Lifecycle</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#choosing-a-standard-deviation-method">Choosing a Standard Deviation Method</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#model-reuse">Model Reuse</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#connecting-the-pieces">Connecting the Pieces</a></li>
 </ul>

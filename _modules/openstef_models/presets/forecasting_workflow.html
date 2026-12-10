@@ -843,7 +843,11 @@ window.runMermaid = runMermaid;</script>
     <span class="n">Selector</span><span class="p">,</span>
     <span class="n">Shifter</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.transforms.postprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfidenceIntervalApplicator</span><span class="p">,</span> <span class="n">QuantileSorter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.transforms.postprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">QuantileMomentsAdder</span><span class="p">,</span>
+    <span class="n">QuantileSorter</span><span class="p">,</span>
+    <span class="n">ResidualsStandardDeviationAdder</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.transforms.time_domain</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">CyclicFeaturesAdder</span><span class="p">,</span>
     <span class="n">DatetimeFeaturesAdder</span><span class="p">,</span>
@@ -924,6 +928,13 @@ window.runMermaid = runMermaid;</script>
     <span class="n">quantiles</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Quantile</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default</span><span class="o">=</span><span class="p">[</span><span class="n">Q</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)],</span>
         <span class="n">description</span><span class="o">=</span><span class="s2">&quot;List of quantiles to predict for probabilistic forecasting.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="n">stdev_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;quantiles&quot;</span><span class="p">,</span> <span class="s2">&quot;residuals&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="s2">&quot;quantiles&quot;</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;&#39;quantiles&#39; (default) estimates forecast mean and standard deviation from at least two &quot;</span>
+        <span class="s2">&quot;forecast quantiles. &#39;residuals&#39; estimates standard deviation from historical P50 forecast errors &quot;</span>
+        <span class="s2">&quot;and supports P50-only forecasts.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">sample_interval</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
@@ -1255,13 +1266,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">xgboost_hyperparams</span><span class="p">,</span>
             <span class="n">verbosity</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">verbosity</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">QuantileSorter</span><span class="p">(),</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;lgbmlinear&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[</span>
             <span class="o">*</span><span class="n">checks</span><span class="p">,</span>
@@ -1277,13 +1281,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
             <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">lgbmlinear_hyperparams</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">QuantileSorter</span><span class="p">(),</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;lgbm&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[</span>
             <span class="o">*</span><span class="n">checks</span><span class="p">,</span>
@@ -1299,13 +1296,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
             <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">lgbm_hyperparams</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">QuantileSorter</span><span class="p">(),</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;gblinear&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[</span>
             <span class="o">*</span><span class="n">checks</span><span class="p">,</span>
@@ -1328,13 +1318,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">gblinear_hyperparams</span><span class="p">,</span>
             <span class="n">verbosity</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">verbosity</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">QuantileSorter</span><span class="p">(),</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;median&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">LagsAdder</span><span class="p">(</span>
@@ -1348,12 +1331,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
             <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;constant_quantile&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">CompletenessChecker</span><span class="p">(</span>
@@ -1365,12 +1342,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
             <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
     <span class="k">elif</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span> <span class="o">==</span> <span class="s2">&quot;flatliner&quot;</span><span class="p">:</span>
         <span class="n">preprocessing</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">forecaster</span> <span class="o">=</span> <span class="n">FlatlinerForecaster</span><span class="p">(</span>
@@ -1379,14 +1350,6 @@ window.runMermaid = runMermaid;</script>
             <span class="n">predict_median</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">predict_nonzero_flatliner</span><span class="p">,</span>
             <span class="n">median_window</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">flatliner_threshold</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">postprocessing</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">QuantileSorter</span><span class="p">(),</span>
-            <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
-                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
-                <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">]</span>
-
     <span class="k">else</span><span class="p">:</span>
         <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;Unsupported model type: </span><span class="si">{</span><span class="n">config</span><span class="o">.</span><span class="n">model</span><span class="si">}</span><span class="s2">&quot;</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
@@ -1425,7 +1388,14 @@ window.runMermaid = runMermaid;</script>
         <span class="n">model</span><span class="o">=</span><span class="n">ForecastingModel</span><span class="p">(</span>
             <span class="n">preprocessing</span><span class="o">=</span><span class="n">TransformPipeline</span><span class="p">(</span><span class="n">transforms</span><span class="o">=</span><span class="n">preprocessing</span><span class="p">),</span>
             <span class="n">forecaster</span><span class="o">=</span><span class="n">forecaster</span><span class="p">,</span>
-            <span class="n">postprocessing</span><span class="o">=</span><span class="n">TransformPipeline</span><span class="p">(</span><span class="n">transforms</span><span class="o">=</span><span class="n">postprocessing</span><span class="p">),</span>
+            <span class="n">postprocessing</span><span class="o">=</span><span class="n">TransformPipeline</span><span class="p">(</span>
+                <span class="n">transforms</span><span class="o">=</span><span class="p">[</span>
+                    <span class="n">QuantileSorter</span><span class="p">(),</span>
+                    <span class="n">QuantileMomentsAdder</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">stdev_method</span> <span class="o">==</span> <span class="s2">&quot;quantiles&quot;</span>
+                    <span class="k">else</span> <span class="n">ResidualsStandardDeviationAdder</span><span class="p">(</span><span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">),</span>
+                <span class="p">]</span>
+            <span class="p">),</span>
             <span class="n">target_column</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">target_column</span><span class="p">,</span>
             <span class="n">data_splitter</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">data_splitter</span><span class="p">,</span>
             <span class="n">cutoff_history</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">cutoff_history</span><span class="p">,</span>

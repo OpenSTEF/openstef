@@ -676,18 +676,18 @@ with the Imputer + NaNDropper preprocessing pattern above.</p>
 <section id="postprocessing">
 <h3>Postprocessing<a class="headerlink" href="#postprocessing" title="Link to this heading">#</a></h3>
 <p>We add a <a class="reference external" href="https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.QuantileSorter.html"><code class="docutils literal notranslate"><span class="pre">QuantileSorter</span></code></a> (ensures quantile ordering) and a
-<a class="reference external" href="https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.ConfidenceIntervalApplicator.html"><code class="docutils literal notranslate"><span class="pre">ConfidenceIntervalApplicator</span></code></a> (adds confidence interval columns).</p>
+<a class="reference external" href="https://openstef.github.io/openstef/api/generated/openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder.html"><code class="docutils literal notranslate"><span class="pre">ResidualsStandardDeviationAdder</span></code></a> (adds confidence interval columns).</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.transforms.postprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">ConfidenceIntervalApplicator</span><span class="p">,</span>
     <span class="n">QuantileSorter</span><span class="p">,</span>
+    <span class="n">ResidualsStandardDeviationAdder</span><span class="p">,</span>
 <span class="p">)</span>
 
 <span class="n">postprocessing</span> <span class="o">=</span> <span class="n">TransformPipeline</span><span class="p">(</span>
     <span class="n">transforms</span><span class="o">=</span><span class="p">[</span>
         <span class="n">QuantileSorter</span><span class="p">(),</span>
-        <span class="n">ConfidenceIntervalApplicator</span><span class="p">(</span>
+        <span class="n">ResidualsStandardDeviationAdder</span><span class="p">(</span>
             <span class="n">quantiles</span><span class="o">=</span><span class="n">quantiles</span><span class="p">,</span>
             <span class="n">add_quantiles_from_std</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="p">),</span>
@@ -778,7 +778,7 @@ Columns:        [&#39;quantile_P10&#39;, &#39;quantile_P50&#39;, &#39;quantile_P
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/c5aacb82eb96986bc9cbbcd7586d0568903222c68f412ba038ca3c6411ebe50a.png" src="../_images/c5aacb82eb96986bc9cbbcd7586d0568903222c68f412ba038ca3c6411ebe50a.png" />
+<img alt="../_images/4664c08d4693a7f31199384546a8378a1b0307199239e6d7245b986de9ca2c15.png" src="../_images/4664c08d4693a7f31199384546a8378a1b0307199239e6d7245b986de9ca2c15.png" />
 </div>
 </div>
 </section>

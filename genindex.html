@@ -1398,6 +1398,8 @@ window.runMermaid = runMermaid;</script>
       </ul></li>
       <li><a href="api/generated/openstef_core.exceptions.FlatlinerDetectedError.html#openstef_core.exceptions.FlatlinerDetectedError">FlatlinerDetectedError (class in openstef_core.exceptions)</a>
 </li>
+      <li><a href="api/generated/openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset.forecast_mean_series">forecast_mean_series (openstef_core.datasets.ForecastDataset property)</a>
+</li>
       <li><a href="api/generated/openstef_core.datasets.EnsembleForecastDataset.html#openstef_core.datasets.EnsembleForecastDataset.forecast_start">forecast_start (openstef_core.datasets.EnsembleForecastDataset attribute)</a>
 
       <ul>
@@ -2362,7 +2364,11 @@ window.runMermaid = runMermaid;</script>
 </li>
         <li><a href="api/generated/openstef_models.transforms.postprocessing.isotonic_quantile_calibrator.html#module-openstef_models.transforms.postprocessing.isotonic_quantile_calibrator">openstef_models.transforms.postprocessing.isotonic_quantile_calibrator</a>
 </li>
+        <li><a href="api/generated/openstef_models.transforms.postprocessing.quantile_moments_adder.html#module-openstef_models.transforms.postprocessing.quantile_moments_adder">openstef_models.transforms.postprocessing.quantile_moments_adder</a>
+</li>
         <li><a href="api/generated/openstef_models.transforms.postprocessing.quantile_sorter.html#module-openstef_models.transforms.postprocessing.quantile_sorter">openstef_models.transforms.postprocessing.quantile_sorter</a>
+</li>
+        <li><a href="api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.html#module-openstef_models.transforms.postprocessing.residuals_standard_deviation_adder">openstef_models.transforms.postprocessing.residuals_standard_deviation_adder</a>
 </li>
         <li><a href="api/generated/openstef_models.transforms.time_domain.html#module-openstef_models.transforms.time_domain">openstef_models.transforms.time_domain</a>
 </li>
@@ -3190,8 +3196,6 @@ window.runMermaid = runMermaid;</script>
         <li><a href="api/generated/openstef_foundation_models.inference.onnx_backend.html#module-openstef_foundation_models.inference.onnx_backend">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     openstef_foundation_models.inference.provider_selection
 
@@ -3199,6 +3203,8 @@ window.runMermaid = runMermaid;</script>
         <li><a href="api/generated/openstef_foundation_models.inference.provider_selection.html#module-openstef_foundation_models.inference.provider_selection">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     openstef_foundation_models.inference.providers
 
@@ -3725,10 +3731,24 @@ window.runMermaid = runMermaid;</script>
 </li>
       </ul></li>
       <li>
+    openstef_models.transforms.postprocessing.quantile_moments_adder
+
+      <ul>
+        <li><a href="api/generated/openstef_models.transforms.postprocessing.quantile_moments_adder.html#module-openstef_models.transforms.postprocessing.quantile_moments_adder">module</a>
+</li>
+      </ul></li>
+      <li>
     openstef_models.transforms.postprocessing.quantile_sorter
 
       <ul>
         <li><a href="api/generated/openstef_models.transforms.postprocessing.quantile_sorter.html#module-openstef_models.transforms.postprocessing.quantile_sorter">module</a>
+</li>
+      </ul></li>
+      <li>
+    openstef_models.transforms.postprocessing.residuals_standard_deviation_adder
+
+      <ul>
+        <li><a href="api/generated/openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.html#module-openstef_models.transforms.postprocessing.residuals_standard_deviation_adder">module</a>
 </li>
       </ul></li>
       <li>
@@ -4328,10 +4348,10 @@ window.runMermaid = runMermaid;</script>
 </li>
       <li><a href="api/generated/openstef_core.datasets.TimeSeriesDataset.html#openstef_core.datasets.TimeSeriesDataset.select_features">select_features() (openstef_core.datasets.TimeSeriesDataset method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/generated/openstef_core.datasets.TimeSeriesDataset.html#openstef_core.datasets.TimeSeriesDataset.select_horizon">select_horizon() (openstef_core.datasets.TimeSeriesDataset method)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/generated/openstef_core.datasets.TimeSeriesDataset.html#openstef_core.datasets.TimeSeriesDataset.select_version">select_version() (openstef_core.datasets.TimeSeriesDataset method)</a>
 
       <ul>
@@ -4386,6 +4406,12 @@ window.runMermaid = runMermaid;</script>
 </li>
       <li><a href="api/generated/openstef_foundation_models.models.CheckpointVariant.html#openstef_foundation_models.models.CheckpointVariant.STATIC">STATIC (openstef_foundation_models.models.CheckpointVariant attribute)</a>
 </li>
+      <li><a href="api/generated/openstef_meta.presets.EnsembleForecastingWorkflowConfig.html#openstef_meta.presets.EnsembleForecastingWorkflowConfig.stdev_method">stdev_method (openstef_meta.presets.EnsembleForecastingWorkflowConfig attribute)</a>
+
+      <ul>
+        <li><a href="api/generated/openstef_models.presets.ForecastingWorkflowConfig.html#openstef_models.presets.ForecastingWorkflowConfig.stdev_method">(openstef_models.presets.ForecastingWorkflowConfig attribute)</a>
+</li>
+      </ul></li>
       <li><a href="api/generated/openstef_models.utils.data_split.stratified_train_test_split.html#openstef_models.utils.data_split.stratified_train_test_split">stratified_train_test_split() (in module openstef_models.utils.data_split)</a>
 </li>
       <li><a href="api/generated/openstef_beam.benchmarking.StrictExecutionCallback.html#openstef_beam.benchmarking.StrictExecutionCallback">StrictExecutionCallback (class in openstef_beam.benchmarking)</a>
