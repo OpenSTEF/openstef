@@ -25,18 +25,21 @@ The model is zero-shot: there is nothing to train, so :meth:`fit` is a no-op and
 :attr:`is_fitted` is always ``True`` once a backend is attached.
 """
 
+import logging
 from datetime import timedelta
 from typing import ClassVar, Self, override
 
 import numpy as np
 import pandas as pd
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.mixins.predictor import BatchResult, HyperParams
 from openstef_core.utils.numpy import interpolate_quantiles, zero_fill_with_mask
 from openstef_foundation_models.inference.backend import InferenceBackend
 from openstef_models.models.forecasting.forecaster import Forecaster
+
+logger = logging.getLogger(__name__)
 
 
 class Chronos2HyperParams(HyperParams):
@@ -61,7 +64,9 @@ class Chronos2Forecaster(Forecaster):
     across an entire backtest) and translates between OpenSTEF datasets and the
     model's tensor interface. Prediction is batch-first: :meth:`predict_batch`
     runs the backend once over a stack of series and :meth:`predict` is a
-    batch-of-one wrapper.
+    batch-of-one wrapper. The exception is a static-shape checkpoint, whose
+    frozen graph takes exactly one window per call: there :meth:`predict_batch`
+    runs one backend call per input.
     """
 
     HyperParams: ClassVar[type[Chronos2HyperParams]] = Chronos2HyperParams
@@ -75,8 +80,11 @@ class Chronos2Forecaster(Forecaster):
     )
     supports_batching: bool = Field(
         default=True,
-        description="Chronos-2 runs a whole batch of series in a single backend call.",
+        description="Chronos-2 runs a whole batch of series in a single backend call. Static-shape "
+        "checkpoints freeze the batch axis and run one window per call instead.",
     )
+
+    _warned_static_shapes: bool = PrivateAttr(default=False)
 
     @model_validator(mode="after")
     def _check_checkpoint_compatibility(self) -> Self:
@@ -193,7 +201,14 @@ class Chronos2Forecaster(Forecaster):
 
     @override
     def predict_batch(self, data: list[ForecastInputDataset]) -> BatchResult[ForecastDataset]:
-        """Forecast a batch of series in a single backend call.
+        """Forecast a batch of series, in a single backend call where the checkpoint allows.
+
+        A static-shape checkpoint has every graph axis frozen, so one backend call
+        takes exactly one window (a target row plus ``max_covariates`` covariate
+        rows). For such a checkpoint a batch of more than one input is forecast one
+        window per backend call, and a warning is logged the first time this
+        happens on this forecaster. A dynamic-shape checkpoint forecasts the whole
+        batch in a single backend call.
 
         Args:
             data: Input datasets to forecast. Each provides its own target
@@ -203,6 +218,16 @@ class Chronos2Forecaster(Forecaster):
             One forecast per input dataset, in the same order.
         """
         results: BatchResult[ForecastDataset] = []
+        if self.backend.metadata.static_shapes and len(data) > 1:
+            if not self._warned_static_shapes:
+                self._warned_static_shapes = True
+                logger.warning(
+                    "Checkpoint has static shapes, so predict_batch runs one window per backend call. "
+                    "A DYNAMIC checkpoint can batch windows, but on macOS it cannot use the CoreML provider."
+                )
+            for item in data:
+                results.extend(self._forecast([item]))
+            return results
         results.extend(self._forecast(data))
         return results
 
