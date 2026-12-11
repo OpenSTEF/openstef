@@ -12,6 +12,7 @@ import pytest
 
 from openstef_beam.evaluation.metric_providers import (
     CRPSSProvider,
+    PeakBrierProvider,
     RCSProvider,
     RIQDProvider,
     RMAEPeakHoursProvider,
@@ -290,3 +291,19 @@ def test_crpss_provider_ignores_rows_without_reference() -> None:
 
     # Assert: only rows 0 and 2 are scored: forecast errors 4 and 4 against reference errors 5 and 5.
     assert result["global"]["CRPSS"] == pytest.approx(20.0)
+
+
+def test_peak_brier_provider_scores_both_peak_directions() -> None:
+    # Arrange: the forecast puts 0.3 on a positive peak and 0.3 on a negative peak
+    provider = PeakBrierProvider(limit_pos=110.0, limit_neg=90.0)
+    quantiles = [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
+    y_pred = np.array([[80.0, 100.0, 120.0], [80.0, 100.0, 120.0]])
+    y_true = np.array([130.0, 85.0])
+
+    # Act
+    result = provider.compute_probabilistic(y_true, y_pred, quantiles)
+
+    # Assert: one positive peak (row 0), one negative peak (row 1)
+    assert set(result["global"]) == provider.metric_names
+    assert result["global"]["brier_score_pos"] == pytest.approx(((0.3 - 1) ** 2 + 0.3**2) / 2)
+    assert result["global"]["brier_score_neg"] == pytest.approx((0.3**2 + (0.3 - 1) ** 2) / 2)
