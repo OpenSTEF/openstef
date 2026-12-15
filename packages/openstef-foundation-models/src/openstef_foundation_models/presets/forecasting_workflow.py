@@ -11,12 +11,13 @@ columns to keep; :func:`create_forecasting_workflow` turns it into a
 with feature-selection preprocessing and quantile-sorting postprocessing. Every
 selected non-target column is forwarded to the model as a known covariate.
 
-The checkpoint defaults to the published OpenSTEF Chronos-2 model on the
-HuggingFace Hub, so the minimal config is just::
+The checkpoint defaults to the published OpenSTEF model of the selected family on the
+HuggingFace Hub (Chronos-2 BASE or Chronos-3 TINY), so the minimal config is just::
 
     workflow = create_forecasting_workflow(ForecastingWorkflowConfig())
 
-Pick a different size or variant through :class:`~openstef_foundation_models.models.catalog.Chronos2`,
+Pick a different size or variant through :class:`~openstef_foundation_models.models.catalog.Chronos2`
+or :class:`~openstef_foundation_models.models.catalog.Chronos3`,
 or pass a :class:`~openstef_foundation_models.models.checkpoint.LocalCheckpoint`
 to run a file already on disk.
 """
@@ -31,11 +32,13 @@ from openstef_core.types import LeadTime, Q, Quantile
 from openstef_foundation_models.inference.backend import InferenceBackend
 from openstef_foundation_models.inference.provider_selection import DefaultProviderPolicy
 from openstef_foundation_models.inference.providers import ExecutionProvider, SessionOptionsConfig
-from openstef_foundation_models.models.catalog import Chronos2
+from openstef_foundation_models.models.catalog import Chronos2, Chronos3
 from openstef_foundation_models.models.checkpoint import CheckpointRef
-from openstef_foundation_models.models.forecasting.chronos2_forecaster import (
+from openstef_foundation_models.models.forecasting.chronos import (
     Chronos2Forecaster,
     Chronos2HyperParams,
+    Chronos3Forecaster,
+    Chronos3HyperParams,
 )
 from openstef_models.mixins import ModelIdentifier
 from openstef_models.models import ForecastingModel
@@ -112,12 +115,13 @@ class ForecastingWorkflowConfig(BaseConfig):
     providers, session options) live on the nested :attr:`backend` config.
     """
 
-    model: Literal["chronos2"] = Field(default="chronos2", description="Foundation model family to use.")
-    checkpoint: CheckpointRef = Field(
-        default=Chronos2.BASE.checkpoint(),
-        description="Checkpoint (weights + metadata) to load and run. Defaults to the published OpenSTEF "
-        "Chronos-2 dynamic ONNX checkpoint on the HuggingFace Hub. Pick a size and variant with "
-        "`Chronos2.<SIZE>.checkpoint(...)`, or pass a LocalCheckpoint to run a file already on disk.",
+    model: Literal["chronos2", "chronos3"] = Field(default="chronos2", description="Foundation model family to use.")
+    checkpoint: CheckpointRef | None = Field(
+        default=None,
+        description="Checkpoint (weights + metadata) to load and run. When unset, the family's default published "
+        "dynamic ONNX checkpoint on the HuggingFace Hub is used: Chronos-2 BASE for `chronos2`, Chronos-3 TINY for "
+        "`chronos3`. Pick a size and variant with `Chronos2.<SIZE>.checkpoint(...)` or "
+        "`Chronos3.<SIZE>.checkpoint(...)`, or pass a LocalCheckpoint to run a file already on disk.",
     )
 
     quantiles: list[Quantile] = Field(
@@ -147,6 +151,10 @@ class ForecastingWorkflowConfig(BaseConfig):
         default_factory=Chronos2HyperParams,
         description="Hyperparameters for the Chronos-2 forecaster.",
     )
+    chronos3_hyperparams: Chronos3HyperParams = Field(
+        default_factory=Chronos3HyperParams,
+        description="Hyperparameters for the Chronos-3 forecaster.",
+    )
 
     model_id: ModelIdentifier = Field(default="chronos2", description="Unique identifier for the workflow model.")
     run_name: str | None = Field(default=None, description="Optional name for this workflow run.")
@@ -154,6 +162,20 @@ class ForecastingWorkflowConfig(BaseConfig):
         default_factory=dict,
         description="Optional metadata tags for experiment tracking.",
     )
+
+    def default_checkpoint(self) -> CheckpointRef:
+        """Return the published default checkpoint for the selected model family.
+
+        Returns:
+            The family's default Hub checkpoint: Chronos-2 BASE or Chronos-3 TINY, both dynamic.
+        """
+        match self.model:
+            case "chronos2":
+                return Chronos2.BASE.checkpoint()
+            case "chronos3":
+                return Chronos3.TINY.checkpoint()
+            case _:
+                assert_never(self.model)
 
 
 def create_forecasting_workflow(config: ForecastingWorkflowConfig) -> CustomForecastingWorkflow:
@@ -172,14 +194,22 @@ def create_forecasting_workflow(config: ForecastingWorkflowConfig) -> CustomFore
     Returns:
         A ready-to-use workflow composing the configured backend.
     """
+    checkpoint = config.checkpoint if config.checkpoint is not None else config.default_checkpoint()
+    model_backend = config.backend.build(checkpoint)
     match config.model:
         case "chronos2":
-            model_backend = config.backend.build(config.checkpoint)
             forecaster = Chronos2Forecaster(
                 backend=model_backend,
                 quantiles=config.quantiles,
                 horizons=config.horizons,
                 hyperparams=config.chronos2_hyperparams,
+            )
+        case "chronos3":
+            forecaster = Chronos3Forecaster(
+                backend=model_backend,
+                quantiles=config.quantiles,
+                horizons=config.horizons,
+                hyperparams=config.chronos3_hyperparams,
             )
         case _:
             assert_never(config.model)

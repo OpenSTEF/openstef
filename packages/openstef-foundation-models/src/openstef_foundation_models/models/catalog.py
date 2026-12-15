@@ -99,14 +99,61 @@ class Chronos2(StrEnum):
             A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint`
             pointing at the published weights and their metadata.
         """
-        return HubCheckpoint(
-            repo_id=f"{HF_NAMESPACE}/{self.value}-onnx",
-            filename=f"{self.value}{variant.filename_suffix}.onnx",
-            revision=revision,
-        )
+        return _published_checkpoint(self.value, variant, revision)
+
+
+class Chronos3(StrEnum):
+    """The published Chronos-3 model sizes, each selectable as a Hub checkpoint.
+
+    TINY is the default. The other sizes are available for users who accept the extra compute; they are not in
+    the default CI export matrix until validated.
+    """
+
+    TINY = "chronos-3-tiny"
+    MINI = "chronos-3-mini"
+    SMALL = "chronos-3-small"
+    BASE = "chronos-3-base"
+
+    def checkpoint(
+        self,
+        variant: CheckpointVariant = CheckpointVariant.DYNAMIC,
+        revision: str | None = None,
+    ) -> HubCheckpoint:
+        """Build the Hub checkpoint reference for this size and *variant*.
+
+        Args:
+            variant: Which published ONNX variant to load. Defaults to the portable dynamic-shape build; pass
+                :attr:`CheckpointVariant.STATIC` on macOS to run on CoreML when the window matches the frozen size.
+            revision: Git revision (branch, tag, or commit) to download. Defaults to ``None``, which follows the
+                latest revision. Pin this to a trusted immutable commit when checkpoint integrity matters.
+
+        Returns:
+            A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` pointing at the published
+            weights and their metadata.
+        """
+        return _published_checkpoint(self.value, variant, revision)
+
+
+def _published_checkpoint(slug: str, variant: CheckpointVariant, revision: str | None) -> HubCheckpoint:
+    """Build the Hub reference for a published model slug.
+
+    Args:
+        slug: Model slug, which is also the HuggingFace repo stem and the weights-filename stem.
+        variant: Published ONNX variant to load.
+        revision: Git revision to download, or ``None`` for the latest.
+
+    Returns:
+        A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` for the slug and variant.
+    """
+    return HubCheckpoint(
+        repo_id=f"{HF_NAMESPACE}/{slug}-onnx",
+        filename=f"{slug}{variant.filename_suffix}.onnx",
+        revision=revision,
+    )
 
 
 __all__ = [
     "CheckpointVariant",
     "Chronos2",
+    "Chronos3",
 ]

@@ -8,6 +8,7 @@ import importlib
 from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -21,7 +22,12 @@ from openstef_foundation_models.models.checkpoint import (
     LocalCheckpoint,
     ResolvedCheckpoint,
 )
-from openstef_foundation_models.models.forecasting import Chronos2Forecaster, Chronos2HyperParams
+from openstef_foundation_models.models.forecasting import (
+    Chronos2Forecaster,
+    Chronos2HyperParams,
+    Chronos3Forecaster,
+    Chronos3HyperParams,
+)
 from openstef_foundation_models.presets.forecasting_workflow import (
     ForecastingWorkflowConfig,
     OnnxBackendConfig,
@@ -203,15 +209,68 @@ def test_config_round_trips_through_json() -> None:
     assert restored == config
 
 
-def test_default_checkpoint_is_the_published_hub_export() -> None:
-    """With no checkpoint given, the config points at the OpenSTEF Chronos-2 Hub repo."""
+@pytest.mark.parametrize(
+    ("model", "repo_id", "filename"),
+    [
+        pytest.param("chronos2", "OpenSTEF/chronos-2-onnx", "chronos-2.onnx", id="chronos2_base"),
+        pytest.param("chronos3", "OpenSTEF/chronos-3-tiny-onnx", "chronos-3-tiny.onnx", id="chronos3_tiny"),
+    ],
+)
+def test_create_forecasting_workflow_defaults_to_published_hub_checkpoint(
+    monkeypatch: pytest.MonkeyPatch,
+    model: Literal["chronos2", "chronos3"],
+    repo_id: str,
+    filename: str,
+) -> None:
+    """With no checkpoint given, the factory builds the published Hub export of the selected family."""
+    # Arrange
+    built: list[object] = []
+    metadata = _metadata().model_copy(
+        update={"model_family": model, "text_embed_dim": 1024 if model == "chronos3" else None}
+    )
+
+    def fake_build(_self: OnnxBackendConfig, checkpoint: object) -> StubBackend:
+        built.append(checkpoint)
+        return StubBackend(metadata)
+
+    monkeypatch.setattr(OnnxBackendConfig, "build", fake_build)
+    config = ForecastingWorkflowConfig(model=model, horizons=[LeadTime.from_string("PT7H45M")])
+
     # Act
-    checkpoint = ForecastingWorkflowConfig().checkpoint
+    create_forecasting_workflow(config)
 
     # Assert
+    assert len(built) == 1
+    checkpoint = built[0]
     assert isinstance(checkpoint, HubCheckpoint)
-    assert checkpoint.repo_id == "OpenSTEF/chronos-2-onnx"
-    assert checkpoint.filename == "chronos-2.onnx"
+    assert checkpoint.repo_id == repo_id
+    assert checkpoint.filename == filename
+
+
+def test_create_forecasting_workflow_builds_chronos3(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The factory composes the built backend into a Chronos3Forecaster with its own hyperparameters."""
+    # Arrange
+    metadata = _metadata().model_copy(update={"model_family": "chronos3", "text_embed_dim": 1024})
+    backend = StubBackend(metadata)
+    monkeypatch.setattr(OnnxBackendConfig, "build", lambda _self, _checkpoint: backend)
+    config = ForecastingWorkflowConfig(
+        model="chronos3",
+        checkpoint=LocalCheckpoint(path=Path("chronos-3-tiny.onnx")),
+        quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        horizons=[LeadTime.from_string("PT7H45M")],
+        chronos3_hyperparams=Chronos3HyperParams(context_length=timedelta(hours=8)),
+    )
+
+    # Act
+    workflow = create_forecasting_workflow(config)
+
+    # Assert
+    model = workflow.model
+    assert isinstance(model, ForecastingModel)
+    forecaster = model.forecaster
+    assert isinstance(forecaster, Chronos3Forecaster)
+    assert forecaster.backend is backend
+    assert forecaster.hyperparams == Chronos3HyperParams(context_length=timedelta(hours=8))
 
 
 def test_importing_preset_succeeds_without_building_backend() -> None:
