@@ -213,7 +213,12 @@ def test_config_round_trips_through_json() -> None:
     ("model", "repo_id", "filename"),
     [
         pytest.param("chronos2", "OpenSTEF/chronos-2-onnx", "chronos-2.onnx", id="chronos2_base"),
-        pytest.param("chronos3", "OpenSTEF/chronos-3-tiny-onnx", "chronos-3-tiny.onnx", id="chronos3_tiny"),
+        pytest.param(
+            "chronos3",
+            "OpenSTEF/chronos-3-onnx",
+            "chronos-3-tiny/chronos-3-tiny.onnx",
+            id="chronos3_tiny",
+        ),
     ],
 )
 def test_create_forecasting_workflow_defaults_to_published_hub_checkpoint(

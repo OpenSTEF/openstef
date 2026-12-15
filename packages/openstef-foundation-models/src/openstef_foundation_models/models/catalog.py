@@ -4,9 +4,10 @@
 
 """Catalog of the foundation-model checkpoints OpenSTEF publishes.
 
-OpenSTEF publishes each model size to its own HuggingFace repo,
-``OpenSTEF/<slug>-onnx``, holding a few ONNX *variants* of the same weights. This
-module mirrors that naming convention so a user selects a checkpoint by size and
+OpenSTEF publishes the ONNX *variants* of each model size. Chronos-2 sizes each get
+their own HuggingFace repo, ``OpenSTEF/<slug>-onnx``. Chronos-3 sizes share one repo,
+``OpenSTEF/chronos-3-onnx``, with each size in its own folder, so a user downloads only
+the size they select. This module mirrors that layout so a user selects a checkpoint by size and
 variant instead of hand-typing repo ids and filenames. The strings here are the
 wire contract with the publisher (``openstef-checkpoints``); keeping them in one
 place is what lets the two repos stay in step.
@@ -39,6 +40,9 @@ from openstef_foundation_models.models.checkpoint import HubCheckpoint
 #: HuggingFace namespace the checkpoints are published under. Shared by every
 #: published size, so it has no single model to live on.
 HF_NAMESPACE = "OpenSTEF"
+
+#: The one repo that holds every published Chronos-3 size, one folder each.
+CHRONOS3_REPO = "chronos-3-onnx"
 
 
 class CheckpointVariant(StrEnum):
@@ -105,6 +109,9 @@ class Chronos2(StrEnum):
 class Chronos3(StrEnum):
     """The published Chronos-3 model sizes, each selectable as a Hub checkpoint.
 
+    All sizes live in ``OpenSTEF/chronos-3-onnx``, one folder per size. The checkpoint points at the
+    size's own folder, so only that size's files are downloaded.
+
     TINY is the default. The other sizes are available for users who accept the extra compute; they are not in
     the default CI export matrix until validated.
     """
@@ -131,7 +138,11 @@ class Chronos3(StrEnum):
             A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` pointing at the published
             weights and their metadata.
         """
-        return _published_checkpoint(self.value, variant, revision)
+        return HubCheckpoint(
+            repo_id=f"{HF_NAMESPACE}/{CHRONOS3_REPO}",
+            filename=f"{self.value}/{self.value}{variant.filename_suffix}.onnx",
+            revision=revision,
+        )
 
 
 def _published_checkpoint(slug: str, variant: CheckpointVariant, revision: str | None) -> HubCheckpoint:

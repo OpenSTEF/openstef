@@ -4,7 +4,13 @@
 
 """Unit tests for the published-checkpoint catalog."""
 
-from openstef_foundation_models.models.catalog import CheckpointVariant, Chronos2
+from pathlib import Path
+
+import huggingface_hub
+import pytest
+
+from openstef_foundation_models.models.catalog import CheckpointVariant, Chronos2, Chronos3
+from openstef_foundation_models.models.checkpoint import CheckpointMetadata
 
 
 def test_dynamic_variant_targets_the_base_repo_and_unsuffixed_file() -> None:
@@ -26,6 +32,47 @@ def test_metadata_filename_defaults_alongside_the_weights() -> None:
     checkpoint = Chronos2.BASE.checkpoint(CheckpointVariant.STATIC)
     # metadata_filename defaults to None; HubCheckpoint derives it from the weights stem.
     assert checkpoint.metadata_filename is None
+
+
+def test_chronos3_variants_share_one_repo_and_live_in_a_size_folder() -> None:
+    """Every Chronos-3 size maps to `OpenSTEF/chronos-3-onnx` under its own folder."""
+    checkpoint = Chronos3.TINY.checkpoint(CheckpointVariant.STATIC)
+    assert checkpoint.repo_id == "OpenSTEF/chronos-3-onnx"
+    assert checkpoint.filename == "chronos-3-tiny/chronos-3-tiny_static.onnx"
+
+
+def test_chronos3_resolve_fetches_sidecar_from_the_size_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Resolving a Chronos-3 checkpoint downloads the metadata sidecar from the same size folder."""
+    # Arrange: a fake Hub that writes each requested file under tmp_path and records its name.
+    requested: list[str] = []
+    metadata = CheckpointMetadata(
+        model_family="chronos3",
+        input_names=["context"],
+        output_name="quantile_preds",
+        native_quantiles=[0.1, 0.5, 0.9],
+        context_length=64,
+        output_patch_size=16,
+        horizon_patches=2,
+        resolution_minutes=15,
+    )
+
+    def fake_download(*, filename: str, **_kwargs: object) -> str:
+        requested.append(filename)
+        target = tmp_path / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(metadata.model_dump_json() if filename.endswith(".json") else "", encoding="utf-8")
+        return str(target)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+
+    # Act
+    Chronos3.TINY.checkpoint(CheckpointVariant.STATIC).resolve()
+
+    # Assert: weights first, then the sidecar; both stay inside `chronos-3-tiny/`.
+    assert requested == [
+        "chronos-3-tiny/chronos-3-tiny_static.onnx",
+        "chronos-3-tiny/chronos-3-tiny_static.metadata.json",
+    ]
 
 
 def test_recommended_variant_is_dynamic() -> None:
