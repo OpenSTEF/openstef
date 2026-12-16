@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from openstef_core.datasets.validated_datasets import ForecastInputDataset
+from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.types import LeadTime, Quantile
 from openstef_foundation_models.inference.onnx_backend import OnnxBackend
 from openstef_foundation_models.models.checkpoint import CheckpointMetadata, LocalCheckpoint
@@ -114,6 +114,8 @@ def test_chronos3_predict_batch_matches_individual_predicts(onnx_backend: OnnxBa
 
     # Assert
     for batch_result, single_result in zip(batched, individual, strict=True):
+        # A PredictError in the batch would otherwise surface as an unreadable attribute error.
+        assert isinstance(batch_result, ForecastDataset), f"batch prediction failed: {batch_result}"
         np.testing.assert_allclose(
             batch_result.data[["quantile_P10", "quantile_P50", "quantile_P90"]].to_numpy(),
             single_result.data[["quantile_P10", "quantile_P50", "quantile_P90"]].to_numpy(),
