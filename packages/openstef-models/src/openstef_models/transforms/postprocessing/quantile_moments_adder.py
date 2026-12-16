@@ -11,6 +11,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, Field
 
 from openstef_core.datasets import ForecastDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals
 from openstef_core.mixins import Transform
 
 
@@ -121,7 +122,15 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
             )
         probabilities = np.asarray(quantiles, dtype=float)
         columns = [quantile.format() for quantile in quantiles]
-        quantile_values = data.data[columns].to_numpy(dtype=float, na_value=np.nan)
+        frame = into_narwhals(data.data)
+        quantile_data = collect_if_lazy(frame.select(columns))
+        quantile_values = np.asarray(
+            [
+                [float(value) if value is not None else np.nan for value in quantile_data.get_column(column).to_list()]
+                for column in columns
+            ],
+            dtype=np.float64,
+        ).T
         forecast_mean = np.full(len(quantile_values), np.nan)
         forecast_std = np.full(len(quantile_values), np.nan)
         if quantile_values.shape[1] >= self.min_valid_quantiles:
@@ -141,11 +150,14 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
             forecast_mean[usable_rows] = first_value + centered_mean
             forecast_std[usable_rows] = np.sqrt(variance)
 
-        return data.pipe_pandas(
-            lambda df: df.assign(
-                **{data.forecast_mean_column: forecast_mean, data.standard_deviation_column: forecast_std}
-            )
+        transformed_data = hstack_columns(
+            data.data,
+            {
+                data.forecast_mean_column: forecast_mean.tolist(),
+                data.standard_deviation_column: forecast_std.tolist(),
+            },
         )
+        return data._copy_with_data(transformed_data)  # noqa: SLF001 - safe - invariant is preserved
 
 
 __all__ = ["QuantileMomentsAdder"]

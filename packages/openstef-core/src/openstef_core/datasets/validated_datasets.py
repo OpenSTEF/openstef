@@ -12,9 +12,18 @@ validation to catch data quality issues early.
 from datetime import datetime, timedelta
 from typing import Self, cast, override
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 
+from openstef_core.datasets.dataframe import (
+    DataFrameType,
+    SeriesType,
+    collect_if_lazy,
+    frame_columns,
+    into_narwhals,
+    to_native,
+)
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.datasets.validation import validate_required_columns
 from openstef_core.exceptions import MissingColumnsError
@@ -75,7 +84,7 @@ class ForecastInputDataset(TimeSeriesDataset):
     @override
     def __init__(
         self,
-        data: pd.DataFrame,
+        data: DataFrameType,
         sample_interval: timedelta = timedelta(minutes=15),
         forecast_start: datetime | None = None,
         *,
@@ -86,10 +95,11 @@ class ForecastInputDataset(TimeSeriesDataset):
         sample_weight_column: str = "sample_weight",
         target_column: str = "load",
     ) -> None:
-        self.target_column = data.attrs.get("target_column", target_column)
-        self.sample_weight_column = data.attrs.get("sample_weight_column", sample_weight_column)
-        if "forecast_start" in data.attrs:
-            self._forecast_start = datetime.fromisoformat(data.attrs["forecast_start"])
+        attrs = data.attrs if isinstance(data, pd.DataFrame) else {}
+        self.target_column = attrs.get("target_column", target_column)
+        self.sample_weight_column = attrs.get("sample_weight_column", sample_weight_column)
+        if "forecast_start" in attrs:
+            self._forecast_start = datetime.fromisoformat(attrs["forecast_start"])
         else:
             self._forecast_start = forecast_start
 
@@ -104,7 +114,8 @@ class ForecastInputDataset(TimeSeriesDataset):
             check_frequency=check_frequency,
         )
         self._internal_columns.add(self.sample_weight_column)
-        self._feature_names = [col for col in self.data.columns if col not in self._internal_columns]
+        columns = frame_columns(into_narwhals(self.data))
+        self._feature_names = [col for col in columns if col not in self._internal_columns]
 
     @property
     def forecast_start(self) -> datetime:
@@ -113,14 +124,15 @@ class ForecastInputDataset(TimeSeriesDataset):
         Returns:
             Datetime indicating when the forecast period starts.
         """
-        return (
-            self._forecast_start
-            if self._forecast_start is not None
-            else cast(datetime, self.data.index.min().to_pydatetime())
-        )
+        if self._forecast_start is not None:
+            return self._forecast_start
+        if isinstance(self.data, pd.DataFrame):
+            return cast(datetime, self.data.index.min().to_pydatetime())
+        timestamp = collect_if_lazy(into_narwhals(self.data).select(nw.col(self.index_name).min()))
+        return cast(datetime, timestamp.get_column(self.index_name).to_list()[0])
 
     @property
-    def target_series(self) -> pd.Series:
+    def target_series(self) -> SeriesType:
         """Extract the target time series from the dataset.
 
         Returns:
@@ -129,19 +141,22 @@ class ForecastInputDataset(TimeSeriesDataset):
         return self.data[self.target_column]
 
     @property
-    def sample_weight_series(self) -> pd.Series:
+    def sample_weight_series(self) -> SeriesType:
         """Extract the sample weight time series from the dataset, if it exists.
 
         Returns:
             Time series containing sample weights with original datetime index,
             or None if the sample weight column does not exist.
         """
-        if self.sample_weight_column in self.data.columns:
-            return self.data[self.sample_weight_column]
+        if self.sample_weight_column in frame_columns(into_narwhals(self.data)):
+            if isinstance(self.data, pd.DataFrame):
+                return self.data[self.sample_weight_column]
+            weights = collect_if_lazy(into_narwhals(self.data).select(nw.col(self.sample_weight_column)))
+            return weights.get_column(self.sample_weight_column).to_native()
 
         return pd.Series(1, index=self.index)
 
-    def input_data(self, start: datetime | None = None) -> pd.DataFrame:
+    def input_data(self, start: datetime | None = None) -> DataFrameType:
         """Extract the input features excluding the target column.
 
         Args:
@@ -151,13 +166,22 @@ class ForecastInputDataset(TimeSeriesDataset):
         Returns:
             DataFrame containing input features with original datetime index.
         """
-        drop_columns = [self.target_column, self.sample_weight_column]
+        drop_columns = [self.target_column, self.sample_weight_column, self.index_name]
         if self._version_column is not None:
             drop_columns.append(self._version_column)
 
-        input_data: pd.DataFrame = self.data.drop(columns=drop_columns, errors="ignore")
-        if start is not None:
-            input_data = input_data[input_data.index >= pd.Timestamp(start)]
+        if isinstance(self.data, pd.DataFrame):
+            input_data: DataFrameType = self.data.drop(columns=drop_columns, errors="ignore")
+            if start is not None:
+                input_data = input_data[input_data.index >= pd.Timestamp(start)]
+        else:
+            frame = into_narwhals(self.data)
+            keep_columns = [column for column in frame_columns(frame) if column not in drop_columns]
+            input_frame = frame
+            if start is not None:
+                input_frame = input_frame.filter(nw.col(self.index_name) >= start)
+            input_frame = input_frame.select(keep_columns)
+            input_data = to_native(input_frame)
 
         return input_data
 
@@ -254,7 +278,7 @@ class ForecastDataset(TimeSeriesDataset):
     @override
     def __init__(
         self,
-        data: pd.DataFrame,
+        data: DataFrameType,
         sample_interval: timedelta = timedelta(minutes=15),
         forecast_start: datetime | None = None,
         target_column: str = "load",
@@ -266,13 +290,11 @@ class ForecastDataset(TimeSeriesDataset):
         standard_deviation_column: str = "stdev",
         forecast_mean_column: str = "forecast_mean",
     ) -> None:
-        if "forecast_start" in data.attrs:
-            self.forecast_start = datetime.fromisoformat(data.attrs["forecast_start"])
-        else:
-            self.forecast_start = forecast_start if forecast_start is not None else data.index.min().to_pydatetime()
-        self.target_column = data.attrs.get("target_column", target_column)
-        self.standard_deviation_column = data.attrs.get("standard_deviation_column", standard_deviation_column)
-        self.forecast_mean_column = data.attrs.get("forecast_mean_column", forecast_mean_column)
+        attrs = data.attrs if isinstance(data, pd.DataFrame) else {}
+        stored_forecast_start = attrs.get("forecast_start")
+        self.target_column = attrs.get("target_column", target_column)
+        self.standard_deviation_column = attrs.get("standard_deviation_column", standard_deviation_column)
+        self.forecast_mean_column = attrs.get("forecast_mean_column", forecast_mean_column)
 
         super().__init__(
             data=data,
@@ -281,6 +303,12 @@ class ForecastDataset(TimeSeriesDataset):
             available_at_column=available_at_column,
             is_sorted=is_sorted,
             check_frequency=check_frequency,
+        )
+
+        self.forecast_start = (
+            datetime.fromisoformat(stored_forecast_start)
+            if stored_forecast_start is not None
+            else forecast_start if forecast_start is not None else self.index.min().to_pydatetime()
         )
 
         exclude_columns = {self.target_column, self.standard_deviation_column, self.forecast_mean_column}
@@ -297,6 +325,8 @@ class ForecastDataset(TimeSeriesDataset):
         index: pd.Index,
         quantiles: list[Quantile],
         sample_interval: timedelta,
+            data_template: DataFrameType | None = None,
+            forecast_start: datetime | None = None,
         *,
         target_column: str = "load",
     ) -> "ForecastDataset":
@@ -308,16 +338,35 @@ class ForecastDataset(TimeSeriesDataset):
             quantiles: Quantiles the model was trained on, in the same order as columns in *predictions*.
             sample_interval: Temporal resolution of the dataset.
             target_column: Name of the target column to attach to the dataset.
+            data_template: Optional input frame that determines the output dataframe backend.
+            forecast_start: Optional timestamp indicating when the forecast period starts.
 
         Returns:
             ``ForecastDataset`` with quantile columns and the provided time index.
         """
-        df = pd.DataFrame(
-            data=predictions,
-            index=index,
-            columns=[q.format() for q in quantiles],
+        quantile_columns = [q.format() for q in quantiles]
+        if data_template is None or isinstance(data_template, pd.DataFrame):
+            df = pd.DataFrame(data=predictions, index=index, columns=quantile_columns)
+            return cls(
+                data=df,
+                sample_interval=sample_interval,
+                target_column=target_column,
+                forecast_start=forecast_start,
+            )
+
+        template = into_narwhals(data_template)
+        values = {"timestamp": index.to_list()}
+        values.update({column: predictions[:, position] for position, column in enumerate(quantile_columns)})
+        result = nw.from_dict(values, backend=template.implementation)
+        native_result = result.to_native()
+        if isinstance(template, nw.LazyFrame):
+            native_result = native_result.lazy()
+        return cls(
+            data=native_result,
+            sample_interval=sample_interval,
+            target_column=target_column,
+            forecast_start=forecast_start,
         )
-        return cls(data=df, sample_interval=sample_interval, target_column=target_column)
 
     @property
     def target_series(self) -> pd.Series | None:
@@ -326,9 +375,15 @@ class ForecastDataset(TimeSeriesDataset):
         Returns:
             Time series containing target values with original datetime index.
         """
-        if self.target_column not in self.data.columns:
+        if self.target_column not in frame_columns(into_narwhals(self.data)):
             return None
-        return self.data[self.target_column]
+        return self._get_series(self.target_column)
+
+    def _get_series(self, column: str) -> SeriesType:
+        if isinstance(self.data, pd.DataFrame):
+            return self.data[column]
+        series_frame = collect_if_lazy(into_narwhals(self.data).select(nw.col(column)))
+        return cast(SeriesType, series_frame.get_column(column).to_native())
 
     @property
     def median_series(self) -> pd.Series:
@@ -343,7 +398,7 @@ class ForecastDataset(TimeSeriesDataset):
         median_col = Quantile(0.5).format()
         if median_col not in self.feature_names:
             raise MissingColumnsError(missing_columns=[median_col])
-        return self.data[median_col]
+        return cast(pd.Series, self._get_series(median_col))
 
     @property
     def standard_deviation_series(self) -> pd.Series:
@@ -355,9 +410,9 @@ class ForecastDataset(TimeSeriesDataset):
         Raises:
             MissingColumnsError: If the standard deviation column is not found.
         """
-        if self.standard_deviation_column not in self.data.columns:
+        if self.standard_deviation_column not in frame_columns(into_narwhals(self.data)):
             raise MissingColumnsError(missing_columns=[self.standard_deviation_column])
-        return self.data[self.standard_deviation_column]
+        return cast(pd.Series, self._get_series(self.standard_deviation_column))
 
     @property
     def forecast_mean_series(self) -> pd.Series:
@@ -369,19 +424,22 @@ class ForecastDataset(TimeSeriesDataset):
         Raises:
             MissingColumnsError: If the forecast mean column is not found.
         """
-        if self.forecast_mean_column not in self.data.columns:
+        if self.forecast_mean_column not in frame_columns(into_narwhals(self.data)):
             raise MissingColumnsError(missing_columns=[self.forecast_mean_column])
-        return self.data[self.forecast_mean_column]
+        return cast(pd.Series, self._get_series(self.forecast_mean_column))
 
     @property
-    def quantiles_data(self) -> pd.DataFrame:
+    def quantiles_data(self) -> DataFrameType:
         """Extract DataFrame containing only the quantile forecast columns.
 
         Returns:
             DataFrame with quantile columns and original datetime index.
         """
         quantile_columns = [q.format() for q in self.quantiles]
-        return self.data[quantile_columns]
+        if isinstance(self.data, pd.DataFrame):
+            return self.data[quantile_columns]
+        quantile_frame = collect_if_lazy(into_narwhals(self.data).select(quantile_columns))
+        return cast(DataFrameType, to_native(quantile_frame))
 
     def filter_quantiles(self, quantiles: list[Quantile]) -> Self:
         """Select a subset of quantiles from the forecast dataset.
@@ -397,7 +455,7 @@ class ForecastDataset(TimeSeriesDataset):
 
         all_quantiles = [q.format() for q in self.quantiles]
         drop_columns = list(set(all_quantiles) - set(selected_quantiles))
-        data_filtered = self.data.drop(columns=drop_columns)
+        data_filtered = to_native(into_narwhals(self.data).drop(drop_columns, strict=False))
 
         result = self._copy_with_data(data=data_filtered)
         result.quantiles = quantiles

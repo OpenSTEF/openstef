@@ -10,8 +10,10 @@ from typing import cast
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import polars as pl
 import pytest
 
+from openstef_core.datasets.dataframe import hstack_columns
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.testing import create_timeseries_dataset
 from openstef_core.types import AvailableAt, LeadTime
@@ -316,6 +318,67 @@ def test_select_horizon__no_horizons():
 
     # Assert - returns the same dataset when no horizons exist
     assert list(selected.data["value1"]) == [10, 20, 30]
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_timeseries_dataset_sorts_polars_data_and_preserves_backend(lazy: bool):
+    # Arrange
+    polars_data = pl.DataFrame(
+        {
+            "timestamp": [datetime(2025, 1, 1, 2), datetime(2025, 1, 1, 1)],
+            "load": [2.0, 1.0],
+        }
+    )
+    data = polars_data.lazy() if lazy else polars_data
+
+    # Act
+    dataset = TimeSeriesDataset(data, sample_interval=timedelta(hours=1))
+
+    # Assert
+    assert isinstance(dataset.data, pl.LazyFrame if lazy else pl.DataFrame)
+    sorted_data = dataset.data.collect() if lazy else dataset.data
+    assert sorted_data.get_column("timestamp").to_list() == [datetime(2025, 1, 1, 1), datetime(2025, 1, 1, 2)]
+    assert dataset.feature_names == ["load"]
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_timeseries_dataset_filters_polars_without_eager_collection(lazy: bool):
+    # Arrange
+    polars_data = pl.DataFrame(
+        {
+            "timestamp": [datetime(2025, 1, 1, 1), datetime(2025, 1, 1, 2), datetime(2025, 1, 1, 3)],
+            "load": [1.0, 2.0, 3.0],
+        }
+    )
+    data = polars_data.lazy() if lazy else polars_data
+    dataset = TimeSeriesDataset(data, sample_interval=timedelta(hours=1))
+
+    # Act
+    filtered = dataset.filter_by_range(
+        start=datetime(2025, 1, 1, 2),
+        end=datetime(2025, 1, 1, 4),
+    )
+
+    # Assert
+    assert isinstance(filtered.data, pl.LazyFrame if lazy else pl.DataFrame)
+    filtered_data = filtered.data.collect() if lazy else filtered.data
+    assert filtered_data.get_column("load").to_list() == [2.0, 3.0]
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_hstack_columns_preserves_polars_backend(lazy: bool):
+    # Arrange
+    data = pl.DataFrame({"timestamp": [datetime(2025, 1, 1), datetime(2025, 1, 2)], "load": [1.0, 2.0]})
+    if lazy:
+        data = data.lazy()
+
+    # Act
+    result = hstack_columns(data, {"feature": [10.0, 20.0]})
+
+    # Assert
+    assert isinstance(result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.collect() if lazy else result
+    assert result_data.get_column("feature").to_list() == [10.0, 20.0]
 
 
 def test_parquet_roundtrip(tmp_path: Path):

@@ -9,21 +9,17 @@ from scikit-learn to normalize and standardize features in time series datasets
 for improved machine learning model performance.
 """
 
-from typing import Any, Literal, override
+from typing import Literal, override
 
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.exceptions import MissingExtraError, NotFittedError
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
-
-try:
-    from sklearn.preprocessing import MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler
-except ImportError as e:
-    raise MissingExtraError("sklearn", package="openstef-models") from e
-
 
 type ScalingMethod = Literal["min-max", "max-abs", "standard", "robust"]
 
@@ -72,25 +68,14 @@ class Scaler(BaseConfig, TimeSeriesTransform):
         description="Features to scale.",
     )
 
-    _scaler: MinMaxScaler | MaxAbsScaler | StandardScaler | RobustScaler = PrivateAttr()
+    _center: dict[str, float] = PrivateAttr(default_factory=dict[str, float])
+    _scale: dict[str, float] = PrivateAttr(default_factory=dict[str, float])
     _is_fitted: bool = PrivateAttr(default=False)
 
     @property
     @override
     def is_fitted(self) -> bool:
         return self._is_fitted
-
-    @override
-    def model_post_init(self, context: Any) -> None:
-        match self.method:
-            case "min-max":
-                self._scaler = MinMaxScaler()
-            case "max-abs":
-                self._scaler = MaxAbsScaler()
-            case "standard":
-                self._scaler = StandardScaler()
-            case "robust":
-                self._scaler = RobustScaler()
 
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
@@ -100,7 +85,43 @@ class Scaler(BaseConfig, TimeSeriesTransform):
             data: Time series dataset.
         """
         features = self.selection.resolve(data.feature_names)
-        self._scaler.fit(data.data[features])
+        if not features:
+            self._is_fitted = True
+            return
+
+        expressions: list[nw.Expr] = []
+        for index, feature in enumerate(features):
+            values = nw.col(feature).fill_nan(None)
+            center_name = f"__center_{index}"
+            scale_name = f"__scale_{index}"
+            match self.method:
+                case "min-max":
+                    minimum = values.min()
+                    expressions.extend([minimum.alias(center_name), (values.max() - minimum).alias(scale_name)])
+                case "max-abs":
+                    expressions.extend([nw.lit(0.0).alias(center_name), values.abs().max().alias(scale_name)])
+                case "standard":
+                    expressions.extend([values.mean().alias(center_name), values.std(ddof=0).alias(scale_name)])
+                case "robust":
+                    median = values.median()
+                    expressions.extend(
+                        [
+                            median.alias(center_name),
+                            (
+                                values.quantile(0.75, interpolation="linear")
+                                - values.quantile(0.25, interpolation="linear")
+                            ).alias(scale_name),
+                        ]
+                    )
+
+        summary = collect_if_lazy(into_narwhals(data.data).select(expressions))
+        for index, feature in enumerate(features):
+            center_value, scale_value = (
+                summary.get_column(f"__{name}_{index}").to_list()[0] for name in ("center", "scale")
+            )
+            self._center[feature] = float(center_value) if center_value is not None else float("nan")
+            scale = float(scale_value) if scale_value is not None else float("nan")
+            self._scale[feature] = 1.0 if scale == 0 else scale
         self._is_fitted = True
 
     @override
@@ -109,13 +130,14 @@ class Scaler(BaseConfig, TimeSeriesTransform):
             raise NotFittedError(self.__class__.__name__)
 
         features = self.selection.resolve(data.feature_names)
-        scaled_data = data.data.copy()
-        scaled_data[features] = self._scaler.transform(scaled_data[features])
+        if not features:
+            return data
 
-        return TimeSeriesDataset(
-            data=scaled_data,
-            sample_interval=data.sample_interval,
-        )
+        frame = into_narwhals(data.data)
+        expressions = [
+            ((nw.col(feature) - self._center[feature]) / self._scale[feature]).alias(feature) for feature in features
+        ]
+        return data.copy_with(data=to_native(frame.with_columns(expressions)), is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

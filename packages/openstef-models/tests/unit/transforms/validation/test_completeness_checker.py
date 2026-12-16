@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
@@ -166,4 +167,18 @@ def test_transform_insufficient_completeness(
         InsufficientlyCompleteError,
         match=f"The dataset is not sufficiently complete. Completeness: {expected_completeness}",
     ):
+        transform.transform(dataset)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_completeness_uses_narwhals_and_excludes_polars_timestamp(lazy: bool):
+    timestamps = pd.date_range("2025-01-01", periods=3, freq="15min")
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [100.0, None, 110.0], "temperature": [None, 20.0, 21.0]}
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = TimeSeriesDataset(data, timedelta(minutes=15))
+    transform = CompletenessChecker(completeness_threshold=0.7)
+
+    with pytest.raises(InsufficientlyCompleteError, match="Completeness: 0.67"):
         transform.transform(dataset)

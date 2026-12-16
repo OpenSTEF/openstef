@@ -16,12 +16,14 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import cast
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.exceptions import InsufficientlyCompleteError
 
 
@@ -38,8 +40,17 @@ def split_by_dates[T: TimeSeriesDataset](
     Returns:
         Tuple of (train_dataset, test_dataset).
     """
-    mask = cast("pd.Series[bool]", dataset.index.normalize().isin(dates_test))
-    train_data, test_data = dataset.data[~mask], dataset.data[mask]
+    frame, index_column = into_narwhals_timeseries(dataset.data)
+    timestamp = nw.col(index_column)
+    date_key = (
+        timestamp.dt.year().cast(nw.Int64) * 10_000
+        + timestamp.dt.month().cast(nw.Int64) * 100
+        + timestamp.dt.day().cast(nw.Int64)
+    )
+    test_date_values = [value.year * 10_000 + value.month * 100 + value.day for value in dates_test]
+    is_test_date = date_key.is_in(test_date_values)
+    train_data = to_native_timeseries(dataset.data, frame.filter(~is_test_date), index_column)
+    test_data = to_native_timeseries(dataset.data, frame.filter(is_test_date), index_column)
     return dataset._copy_with_data(train_data), dataset._copy_with_data(test_data)  # noqa: SLF001 - allow protected access, invariants are maintained
 
 
@@ -57,9 +68,9 @@ def split_by_date[T: TimeSeriesDataset](
     Returns:
         Tuple of (train_dataset, test_dataset).
     """
-    split_idx = cast(pd.Series, dataset.index).searchsorted(split_date, side="left")
-    train_data = dataset.data.iloc[:split_idx]
-    test_data = dataset.data.iloc[split_idx:]
+    frame, index_column = into_narwhals_timeseries(dataset.data)
+    train_data = to_native_timeseries(dataset.data, frame.filter(nw.col(index_column) < split_date), index_column)
+    test_data = to_native_timeseries(dataset.data, frame.filter(nw.col(index_column) >= split_date), index_column)
     return dataset._copy_with_data(train_data), dataset._copy_with_data(test_data)  # noqa: SLF001 - allow protected access, invariants are maintained
 
 
@@ -147,8 +158,18 @@ def stratified_train_test_split[T: TimeSeriesDataset](
     if not 0.0 <= test_fraction <= 1.0:
         raise ValueError("test_fraction must be between 0 and 1.")
 
-    index_dates = dataset.index.normalize()
-    n_unique_days = index_dates.nunique()
+    if isinstance(dataset.data, pd.DataFrame):
+        n_unique_days = dataset.index.normalize().nunique()
+    else:
+        frame, index_column = into_narwhals_timeseries(dataset.data)
+        if isinstance(frame, nw.LazyFrame):
+            day_count = collect_if_lazy(
+                frame.select(nw.col(index_column).drop_nulls().dt.date().n_unique().alias("n_unique_days"))
+            )
+            n_unique_days = int(day_count.get_column("n_unique_days").to_list()[0])
+        else:
+            index_dates = pd.DatetimeIndex(frame.get_column(index_column).to_list()).normalize()
+            n_unique_days = index_dates.nunique()
 
     # If not enough days, fall back to simple chronological split
     if n_unique_days < min_days_for_stratification:
@@ -157,7 +178,14 @@ def stratified_train_test_split[T: TimeSeriesDataset](
     rng = np.random.default_rng(random_state)
 
     # Get extreme day groups
-    target_series = dataset.select_features([target_column]).select_version().data[target_column]
+    target_dataset = dataset.select_features([target_column]).select_version()
+    target_frame, index_column = into_narwhals_timeseries(target_dataset.data)
+    target_values = collect_if_lazy(target_frame.select(index_column, target_column))
+    target_series = pd.Series(
+        target_values.get_column(target_column).to_list(),
+        index=pd.DatetimeIndex(target_values.get_column(index_column).to_list()),
+        name=target_column,
+    )
     max_days, min_days, other_days = _get_extreme_days(target_series=target_series, fraction=stratification_fraction)
 
     # Split each group proportionally between train and test

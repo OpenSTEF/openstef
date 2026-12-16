@@ -7,6 +7,8 @@
 from datetime import timedelta
 
 import pandas as pd
+import polars as pl
+import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_models.transforms.time_domain import DatetimeFeaturesAdder
@@ -145,3 +147,29 @@ def test_features_added_matches_columns_with_onehot():
     assert set(transform.features_added()) == set(added)
     assert all(f"month_{month}" in added for month in range(1, 13))
     assert all(f"quarter_{quarter}" in added for quarter in range(1, 5))
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+@pytest.mark.parametrize("onehot_encode", [False, True], ids=["numeric", "onehot"])
+def test_datetime_features_preserve_polars_and_match_pandas(lazy: bool, onehot_encode: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-04", periods=4, freq="1D", tz="UTC")
+    pandas_dataset = TimeSeriesDataset(
+        pd.DataFrame({"value": [1.0, 2.0, 3.0, 4.0]}, index=timestamps),
+        timedelta(days=1),
+    )
+    expected = DatetimeFeaturesAdder(onehot_encode=onehot_encode).transform(pandas_dataset).data
+    polars_data = pl.DataFrame(
+        {"timestamp": timestamps.to_pydatetime().tolist(), "value": [1.0, 2.0, 3.0, 4.0]}
+    )
+    data = polars_data.lazy() if lazy else polars_data
+
+    # Act
+    result = DatetimeFeaturesAdder(onehot_encode=onehot_encode).transform(TimeSeriesDataset(data, timedelta(days=1)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    assert set(result_data.columns) - {"timestamp"} == set(expected.columns)
+    for column in expected.columns:
+        assert result_data.get_column(column).to_list() == expected[column].tolist()

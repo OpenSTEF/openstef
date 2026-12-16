@@ -11,11 +11,12 @@ from the datetime index of time series datasets.
 
 from typing import override
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 MIN_WEEKEND_IDX: int = 5  # Saturday
@@ -66,41 +67,35 @@ class DatetimeFeaturesAdder(BaseConfig, TimeSeriesTransform):
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
+        frame, index_column = into_narwhals_timeseries(data.data)
+        timestamp = nw.col(index_column)
+        weekday = timestamp.dt.weekday() - 1
+        quarter = (timestamp.dt.month() - 1) // 3 + 1
         features = [
-            pd.DataFrame(
-                data={
-                    "is_week_day": (data.index.weekday < MIN_WEEKEND_IDX).astype(int),
-                    "is_weekend_day": (data.index.weekday >= MIN_WEEKEND_IDX).astype(int),
-                    "is_sunday": (data.index.weekday == SUNDAY_IDX).astype(int),
-                },
-                index=data.index,
-            )
+            (weekday < MIN_WEEKEND_IDX).cast(nw.Int64).alias("is_week_day"),
+            (weekday >= MIN_WEEKEND_IDX).cast(nw.Int64).alias("is_weekend_day"),
+            (weekday == SUNDAY_IDX).cast(nw.Int64).alias("is_sunday"),
         ]
-
         if not self.onehot_encode:
-            features.append(
-                pd.DataFrame(
-                    data={
-                        "month_of_year": data.index.month,
-                        "quarter_of_year": data.index.quarter,
-                    },
-                    index=data.index,
-                )
+            features.extend(
+                [
+                    timestamp.dt.month().alias("month_of_year"),
+                    quarter.alias("quarter_of_year"),
+                ]
             )
         else:
-            # Fixed categories keep the one-hot columns stable regardless of the data span.
-            months = pd.Categorical(data.index.month, categories=list(range(1, MONTHS_PER_YEAR + 1)))
-            month_dummies = pd.get_dummies(months, prefix="month", dtype=int)
-            month_dummies.index = data.index
-            quarters = pd.Categorical(data.index.quarter, categories=list(range(1, QUARTERS_PER_YEAR + 1)))
-            quarter_dummies = pd.get_dummies(quarters, prefix="quarter", dtype=int)
-            quarter_dummies.index = data.index
-            features.extend([month_dummies, quarter_dummies])
+            features.extend(
+                (timestamp.dt.month() == month).cast(nw.Int64).alias(f"month_{month}")
+                for month in range(1, MONTHS_PER_YEAR + 1)
+            )
+            features.extend(
+                (quarter == quarter_number).cast(nw.Int64).alias(f"quarter_{quarter_number}")
+                for quarter_number in range(1, QUARTERS_PER_YEAR + 1)
+            )
 
-        return TimeSeriesDataset(
-            pd.concat([data.data, *features], axis=1),
-            sample_interval=data.sample_interval,
-        )
+        transformed = frame.with_columns(features)
+        native_data = to_native_timeseries(data.data, transformed, index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

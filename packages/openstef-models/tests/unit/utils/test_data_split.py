@@ -91,6 +91,26 @@ def test_split_by_dates__selects_requested_days(
     assert list(train_dataset.index) == train_expected
 
 
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_split_by_dates_polars_matches_timezone_aware_days(lazy: bool) -> None:
+    # Arrange
+    polars = pytest.importorskip("polars")
+    timestamps = pd.date_range("2025-01-01", periods=72, freq="h", tz="UTC")
+    native_data = polars.DataFrame(
+        {"timestamp": timestamps.to_pydatetime().tolist(), "load": range(len(timestamps))}
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = TimeSeriesDataset(data=data, sample_interval=timedelta(hours=1))
+    test_dates = pd.DatetimeIndex(["2025-01-02", "2025-01-03"], tz="UTC")
+
+    # Act
+    train_dataset, test_dataset = data_split.split_by_dates(dataset, test_dates)
+
+    # Assert
+    assert len(test_dataset.index) == 48
+    assert len(train_dataset.index) + len(test_dataset.index) == len(timestamps)
+
+
 def test_chronological_train_test_split__respects_fraction(
     simple_daily_dataset: TimeSeriesDataset,
 ) -> None:

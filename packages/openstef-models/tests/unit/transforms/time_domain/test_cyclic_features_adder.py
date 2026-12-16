@@ -6,7 +6,10 @@
 
 from datetime import timedelta
 
+import numpy as np
 import pandas as pd
+import polars as pl
+import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_models.transforms.time_domain import CyclicFeaturesAdder
@@ -115,3 +118,27 @@ def test_cyclic_features_no_features():
     # Only original data should be present
     assert list(result.data.columns) == ["value"]
     assert len(result.data) == 2
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_cyclic_features_preserve_polars_backend_and_match_pandas(lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="15min", tz="UTC")
+    pandas_data = TimeSeriesDataset(
+        pd.DataFrame({"value": [1.0, 2.0, 3.0, 4.0]}, index=timestamps),
+        timedelta(minutes=15),
+    )
+    expected = CyclicFeaturesAdder().transform(pandas_data).data
+    native_data = pl.DataFrame({"timestamp": timestamps.to_pydatetime().tolist(), "value": [1.0, 2.0, 3.0, 4.0]})
+    data = native_data.lazy() if lazy else native_data
+
+    # Act
+    result = CyclicFeaturesAdder().transform(TimeSeriesDataset(data, timedelta(hours=6)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    for column in expected.columns:
+            np.testing.assert_allclose(
+                result_data.get_column(column).to_numpy(), expected[column].to_numpy(), atol=1e-14
+            )

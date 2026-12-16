@@ -9,6 +9,7 @@ to enhance time series datasets with additional insights related to solar radiat
 """
 
 import logging
+import warnings
 from typing import Literal, cast, override
 
 import pandas as pd
@@ -17,6 +18,7 @@ from pydantic_extra_types.coordinate import Coordinate
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals_timeseries, to_native
 from openstef_core.exceptions import MissingExtraError, TimeSeriesValidationError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -105,9 +107,6 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
         except ImportError as e:
             raise MissingExtraError("pvlib", package="openstef-models") from e
 
-        if not data.index.tz:
-            raise TimeSeriesValidationError("The datetime index must be timezone-aware.")
-
         if self.radiation_column not in data.feature_names:
             self._logger.info(
                 "Radiation column '%s' not found in dataset features: %s",
@@ -116,25 +115,39 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             )
             return data
 
-        # Rename radiation column to 'ghi'
-        ghi = data.data[self.radiation_column].rename("ghi")
+        frame, index_column = into_narwhals_timeseries(data.data)
+        materialized = to_native(collect_if_lazy(frame.select(index_column, self.radiation_column)))
+        times = pd.DatetimeIndex(materialized[index_column].to_list(), name="timestamp")
+        if not times.tz:
+            raise TimeSeriesValidationError("The datetime index must be timezone-aware.")
+        ghi = pd.Series(materialized[self.radiation_column].to_list(), index=times, name="ghi")
 
         location = pvlib.location.Location(
             latitude=self.coordinate.latitude,
             longitude=self.coordinate.longitude,
-            tz=str(data.index.tz),
+            tz=str(times.tz),
         )
 
         solar_position: pd.DataFrame = cast(
             "pd.DataFrame",
             pvlib.solarposition.get_solarposition(
-                time=data.index,
+                time=times,
                 latitude=location.latitude,
                 longitude=location.longitude,
             ),
         )
 
-        clearsky_radiation: pd.DataFrame = cast("pd.DataFrame", location.get_clearsky(data.index))
+        day_of_year = times.day_of_year.to_numpy()
+        dni_extra = pvlib.irradiance.get_extra_radiation(day_of_year)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r"DatetimeIndex\.dayofyear is deprecated",
+                category=Warning,
+            )
+            clearsky_radiation: pd.DataFrame = cast(
+                "pd.DataFrame", location.get_clearsky(times, dni_extra=dni_extra)
+            )
 
         dni = cast(
             pd.Series,
@@ -146,22 +159,24 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             ),
         ).fillna(0.0)
 
-        result = data.data.copy(deep=False)
+        columns: dict[str, list[object]] = {}
         if "dni" in self.included_features:
-            result["dni"] = dni
+            columns["dni"] = dni.tolist()
 
         if "gti" in self.included_features:
-            result["gti"] = pvlib.irradiance.get_total_irradiance(
-                surface_tilt=self.surface_tilt,
-                surface_azimuth=self.surface_azimuth,
-                solar_zenith=solar_position["apparent_zenith"],
-                solar_azimuth=solar_position["azimuth"],
-                dni=dni,
-                ghi=ghi,
-                dhi=clearsky_radiation["dhi"],
-            )["poa_global"]
+            columns["gti"] = (
+                pvlib.irradiance.get_total_irradiance(
+                    surface_tilt=self.surface_tilt,
+                    surface_azimuth=self.surface_azimuth,
+                    solar_zenith=solar_position["apparent_zenith"],
+                    solar_azimuth=solar_position["azimuth"],
+                    dni=dni,
+                    ghi=ghi,
+                    dhi=clearsky_radiation["dhi"],
+                )["poa_global"].tolist()
+            )
 
-        return data.copy_with(result)
+        return data.copy_with(hstack_columns(data.data, columns))
 
     @override
     def features_added(self) -> list[str]:

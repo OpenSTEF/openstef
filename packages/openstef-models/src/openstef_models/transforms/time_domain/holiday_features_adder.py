@@ -17,12 +17,14 @@ from functools import lru_cache
 from typing import override
 
 import holidays
+import narwhals as nw
 import pandas as pd
 from pydantic import Field
 from pydantic_extra_types.country import CountryAlpha2
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 _DEFAULT_RESERVED_DATETIME_FEATURES: frozenset[str] = frozenset({"sunday", "week_day", "weekend_day"})
@@ -78,31 +80,45 @@ class HolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
         Returns:
             Transformed dataset with holiday features added.
         """
-        index = data.index
-        # Get holidays for the date range (pre-cleaned)
+        frame, index_column = into_narwhals_timeseries(data.data)
+        year_bounds = collect_if_lazy(
+            frame.select(
+                nw.col(index_column).dt.year().min().alias("first_year"),
+                nw.col(index_column).dt.year().max().alias("last_year"),
+            )
+        )
+        first_year, last_year = (year_bounds.get_column(name).to_list()[0] for name in ("first_year", "last_year"))
+        years = range(first_year, last_year + 1) if first_year is not None and last_year is not None else []
         holiday_names = get_holiday_names(
             country_code=self.country_code, reserved_features=self.reserved_datetime_features
         )
-        holidays_df = get_holidays(
-            index=index, country=self.country_code, reserved_features=self.reserved_datetime_features
+        country_holidays = holidays.country_holidays(
+            country=str(self.country_code), categories=["public"], years=years, language="en_US"
         )
+        allowed_names = set(holiday_names)
+        dates_by_name: dict[str, list[int]] = {}
+        for holiday_date, holiday_name in country_holidays.items():
+            name = sanitize_holiday_name(holiday_name)
+            if name in allowed_names:
+                dates_by_name.setdefault(name, []).append(holiday_date.year * 10_000 + holiday_date.month * 100 + holiday_date.day)
 
-        # Merge dates with holidays
-        merged = (
-            pd.Series(data=index.date, index=index)
-            .to_frame("date")
-            .merge(holidays_df[["date", "sanitized_name"]], on="date", how="left")
-            .set_index(index)
+        timestamp = nw.col(index_column)
+        date_expression = (
+            timestamp.dt.year().cast(nw.Int64) * 10_000
+            + timestamp.dt.month().cast(nw.Int64) * 100
+            + timestamp.dt.day().cast(nw.Int64)
         )
-
-        # Create dummy variables for each holiday
-        categorical = pd.Categorical(values=merged["sanitized_name"], categories=holiday_names)
-        features_individual = pd.get_dummies(categorical, prefix="is", dtype=int).set_index(index)
-        feature_general = merged["sanitized_name"].notna().astype(int).rename("is_holiday")
-
-        # Combine with original data
-        result_data = pd.concat([data.data, feature_general, features_individual], axis=1)
-        return TimeSeriesDataset(data=result_data, sample_interval=data.sample_interval)
+        holiday_dates = [holiday_date.year * 10_000 + holiday_date.month * 100 + holiday_date.day for holiday_date in country_holidays]
+        features = [
+            date_expression.is_in(holiday_dates).cast(nw.Int64).alias("is_holiday"),
+            *[
+                date_expression.is_in(dates_by_name.get(name, [])).cast(nw.Int64).alias(f"is_{name}")
+                for name in holiday_names
+            ],
+        ]
+        transformed = frame.with_columns(features)
+        native_data = to_native_timeseries(data.data, transformed, index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

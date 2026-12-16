@@ -11,11 +11,13 @@ only missing values from time series data.
 import logging
 from typing import override
 
+import narwhals as nw
 import numpy as np
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -91,13 +93,20 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        data_subset = data.data[features]
-
-        empty_mask = (
-            data_subset.isna().all() if np.isnan(self.missing_value) else (data_subset == self.missing_value).all()
-        )
-
-        self._remove_columns = set(data_subset.columns[empty_mask])
+        frame = into_narwhals(data.data)
+        if np.isnan(self.missing_value):
+            empty_expressions = {
+                feature: (nw.col(feature).is_null() | nw.col(feature).is_nan().fill_null(False)).all()
+                for feature in features
+            }
+        else:
+            empty_expressions = {
+                feature: (nw.col(feature) == self.missing_value).fill_null(False).all() for feature in features
+            }
+        summary = collect_if_lazy(frame.select(*(expression.alias(feature) for feature, expression in empty_expressions.items())))
+        self._remove_columns = {
+            feature for feature in features if summary.get_column(feature).to_list()[0]
+        }
         if self._remove_columns:
             _logger.warning(
                 "Dropped columns from dataset because they contain only missing values: %s", self._remove_columns
@@ -110,10 +119,9 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        # Remove empty columns
-        result_data = data.data.loc[:, ~data.data.columns.isin(self._remove_columns)]
-
-        return TimeSeriesDataset(data=result_data, sample_interval=data.sample_interval)
+        frame = into_narwhals(data.data)
+        result_data = to_native(frame.drop(sorted(self._remove_columns), strict=False))
+        return data.copy_with(data=result_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

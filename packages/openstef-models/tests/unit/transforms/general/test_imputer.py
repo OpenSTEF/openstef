@@ -9,6 +9,7 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 from pydantic import ValidationError
 from sklearn.ensemble import ExtraTreesRegressor, RandomForestRegressor
@@ -392,3 +393,90 @@ def test_iterative_imputer_only_one_feature():
     assert result.data.loc[result.data.index[1], "radiation"] == expected_median
     # The last NaN is a trailing NaN and should be preserved
     assert pd.isna(result.data.loc[result.data.index[3], "radiation"])
+
+
+@pytest.mark.parametrize("strategy", ["mean", "median", "most_frequent", "constant"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_simple_imputer_preserves_polars_backend_and_matches_pandas(strategy: ImputationStrategy, lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="h")
+    values = {"radiation": [1.0, np.nan, 3.0, np.nan], "temperature": [10.0, 20.0, 30.0, 40.0]}
+    pandas_dataset = TimeSeriesDataset(pd.DataFrame(values, index=timestamps), timedelta(hours=1))
+    options = {"fill_value": 99.0} if strategy == "constant" else {}
+    pandas_imputer = Imputer(imputation_strategy=strategy, **options)
+    pandas_imputer.fit(pandas_dataset)
+    expected = pandas_imputer.transform(pandas_dataset).data
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [1.0, None, 3.0, None], "temperature": values["temperature"]}
+    )
+    data = native_data.lazy() if lazy else native_data
+    imputer = Imputer(imputation_strategy=strategy, **options)
+    dataset = TimeSeriesDataset(data, timedelta(hours=1))
+    imputer.fit(dataset)
+
+    # Act
+    result = imputer.transform(dataset)
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    for column in expected.columns:
+        np.testing.assert_allclose(result_data.get_column(column).to_numpy(), expected[column].to_numpy(), equal_nan=True)
+
+
+def test_lazy_mean_imputer_batches_statistics_and_preserves_all_missing_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=3, freq="h")
+    training_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [10.0, None, 30.0], "temperature": [20.0, 30.0, 40.0]}
+    ).lazy()
+    transform_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [None, None, None], "temperature": [20.0, None, None]}
+    ).lazy()
+    training_dataset = TimeSeriesDataset(training_data, timedelta(hours=1))
+    transform_dataset = TimeSeriesDataset(transform_data, timedelta(hours=1))
+    imputer = Imputer(imputation_strategy="mean")
+    collect_calls = 0
+    original_collect = pl.LazyFrame.collect
+
+    def count_collect(frame: pl.LazyFrame, *args: object, **kwargs: object) -> pl.DataFrame:
+        nonlocal collect_calls
+        collect_calls += 1
+        return original_collect(frame, *args, **kwargs)
+
+    monkeypatch.setattr(pl.LazyFrame, "collect", count_collect)
+
+    # Act
+    imputer.fit(training_dataset)
+    result = imputer.transform(transform_dataset)
+
+    # Assert
+    assert collect_calls == 3
+    assert isinstance(result.data, pl.LazyFrame)
+    result_data = result.data.collect()
+    assert result_data.get_column("radiation").to_list() == [20.0, None, None]
+    assert result_data.get_column("temperature").to_list() == [20.0, None, None]
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_iterative_imputer_preserves_polars_backend(lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="h")
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [10.0, None, 30.0, 40.0], "temperature": [20.0, 40.0, 60.0, None]}
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = TimeSeriesDataset(data, timedelta(hours=1))
+    imputer = Imputer(imputation_strategy="iterative", max_iterations=2, tolerance=10)
+    imputer.fit(dataset)
+
+    # Act
+    result = imputer.transform(dataset)
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    assert result_data.get_column("radiation").null_count() == 0
+    assert result_data.get_column("temperature").null_count() == 0

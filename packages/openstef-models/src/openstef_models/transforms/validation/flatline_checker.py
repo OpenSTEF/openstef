@@ -11,14 +11,15 @@ malfunction, data transmission errors, or other anomalies in energy forecasting 
 
 import logging
 from datetime import timedelta
-from typing import cast, override
+from typing import override
 
-import numpy as np
+import narwhals as nw
 import pandas as pd
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns, into_narwhals, into_narwhals_timeseries
 from openstef_core.exceptions import FlatlinerDetectedError, MissingColumnsError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -84,7 +85,7 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
 
     def detect_ongoing_flatliner(
         self,
-        data: pd.Series,
+        data: TimeSeriesDataset,
     ) -> bool:
         """Detects if the latest measurements follow a flatliner pattern.
 
@@ -92,30 +93,40 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
         absolute(measurement - flatliner_value) <= (atol + rtol * absolute(flatliner_value))
 
         Args:
-            data: A timeseries of measured load with a DatetimeIndex.
+            data: A time series containing the configured load column.
 
         Returns:
             Boolean indicating whether or not there is a flatliner ongoing for the given data.
         """
-        last_valid_index = data.last_valid_index()
-        # pandas-stubs types this as always non-None, but an all-NaN series returns None at runtime.
-        if last_valid_index is None:  # ty: ignore[redundant-condition-strict]
+        if (
+            isinstance(data.data, pd.DataFrame)
+            and self.load_column in data.data
+            and data.data[self.load_column].isna().all()
+        ):
             return False
-        latest_measurement_time = cast(pd.Timestamp, last_valid_index)
-        start_time = latest_measurement_time - self.flatliner_threshold
-        latest_measurements = data[start_time:latest_measurement_time].dropna()
-
-        flatliner_value = latest_measurements.median() if self.detect_non_zero_flatliner else 0
-
-        flatline_condition = np.isclose(
-            a=latest_measurements,
-            b=flatliner_value,
-            atol=self.absolute_tolerance,
-            rtol=self.relative_tolerance,
-        ).all()
-        non_empty_condition = not latest_measurements.empty
-
-        return bool(flatline_condition & non_empty_condition)
+        frame, timestamp_column = into_narwhals_timeseries(data.data)
+        load = nw.col(self.load_column)
+        valid_load = ~(load.is_null() | load.is_nan().fill_null(value=False))
+        timestamp = nw.col(timestamp_column)
+        latest_timestamp = nw.when(valid_load).then(timestamp).otherwise(None).max()
+        in_window = valid_load & (timestamp >= latest_timestamp - self.flatliner_threshold)
+        latest_load = nw.when(in_window).then(load).otherwise(None)
+        flatliner_value = latest_load.median() if self.detect_non_zero_flatliner else nw.lit(0)
+        tolerance = self.absolute_tolerance + self.relative_tolerance * flatliner_value.abs()
+        summary = collect_if_lazy(
+            frame.select(
+                nw.when(in_window).then(1).otherwise(0).sum().alias("measurement_count"),
+                nw.when(in_window)
+                .then((load - flatliner_value).abs() <= tolerance)
+                .otherwise(nw.lit(value=True))
+                .all()
+                .alias("is_flatliner"),
+            )
+        )
+        measurement_count, is_flatliner = (
+            summary.get_column(column).to_list()[0] for column in ("measurement_count", "is_flatliner")
+        )
+        return bool(measurement_count > 0) and bool(is_flatliner)
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
@@ -135,11 +146,9 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
             MissingColumnsError: If the input DataFrame does not contain a load column and check_on_transform is True.
             FlatlinerDetectedError: If a flatliner is detected and `error_on_flatliner` is set to True.
         """
-        if self.load_column not in data.data.columns:
+        if self.load_column not in frame_columns(into_narwhals(data.data)):
             raise MissingColumnsError([self.load_column])
-        is_flatliner_detected = self.detect_ongoing_flatliner(
-            data=data.data[self.load_column],
-        )
+        is_flatliner_detected = self.detect_ongoing_flatliner(data=data)
 
         if is_flatliner_detected:
             if self.error_on_flatliner:

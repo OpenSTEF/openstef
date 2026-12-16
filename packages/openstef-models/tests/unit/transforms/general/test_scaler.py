@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 from pydantic import ValidationError
 
@@ -127,3 +128,28 @@ def test_multiple_columns(sample_dataset: TimeSeriesDataset):
     # Each column scaled independently: [0,50,100] -> [0,0.5,1], [10,20,30] -> [0,0.5,1]
     assert np.allclose(result.data["load"].tolist(), [0.0, 0.5, 1.0])
     assert np.allclose(result.data["temperature"].tolist(), [0.0, 0.5, 1.0])
+
+
+@pytest.mark.parametrize("method", ["min-max", "max-abs", "standard", "robust"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_scaler_preserves_polars_backend_and_matches_pandas(method: str, lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=5, freq="h")
+    values = {"load": [0.0, 1.0, 2.0, 3.0, 100.0], "temperature": [3.0, 2.0, 2.0, 8.0, 10.0]}
+    pandas_dataset = TimeSeriesDataset(pd.DataFrame(values, index=timestamps), timedelta(hours=1))
+    pandas_scaler = Scaler(method=method)
+    pandas_scaler.fit(pandas_dataset)
+    expected = pandas_scaler.transform(pandas_dataset).data
+    native_data = pl.DataFrame({"timestamp": timestamps.to_list(), **values})
+    data = native_data.lazy() if lazy else native_data
+    scaler = Scaler(method=method)
+    scaler.fit(TimeSeriesDataset(data, timedelta(hours=1)))
+
+    # Act
+    result = scaler.transform(TimeSeriesDataset(data, timedelta(hours=1)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    for column in expected.columns:
+        np.testing.assert_allclose(result_data.get_column(column).to_numpy(), expected[column].to_numpy())

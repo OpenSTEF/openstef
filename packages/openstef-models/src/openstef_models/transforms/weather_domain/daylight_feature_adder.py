@@ -9,14 +9,17 @@ based on geographical location and datetime indices
 of time series datasets.
 """
 
+import warnings
 from typing import cast, override
 
+import narwhals as nw
 import pandas as pd
 from pydantic import Field
 from pydantic_extra_types.coordinate import Coordinate
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.exceptions import MissingExtraError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -57,17 +60,25 @@ class DaylightFeatureAdder(BaseConfig, TimeSeriesTransform):
         except ImportError as e:
             raise MissingExtraError("pvlib", package="openstef-models") from e
 
-        location = pvlib.location.Location(self.coordinate.latitude, self.coordinate.longitude, tz=str(data.index.tz))
-        clearsky_radiation: pd.DataFrame = cast("pd.DataFrame", location.get_clearsky(data.index))
-        daylight_continuous = clearsky_radiation[["ghi"]].rename(columns={"ghi": "daylight_continuous"})
-
-        return TimeSeriesDataset(
-            data=pd.concat(
-                [data.data, daylight_continuous],
-                axis=1,
-            ),
-            sample_interval=data.sample_interval,
+        frame, index_column = into_narwhals_timeseries(data.data)
+        timestamps = collect_if_lazy(frame.select(nw.col(index_column))).get_column(index_column).to_list()
+        index = pd.DatetimeIndex(timestamps, name=TimeSeriesDataset.index_name)
+        day_of_year = index.day_of_year.to_numpy()
+        location = pvlib.location.Location(self.coordinate.latitude, self.coordinate.longitude, tz=str(index.tz))
+        dni_extra = pvlib.irradiance.get_extra_radiation(day_of_year)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r"DatetimeIndex\.dayofyear is deprecated",
+                category=Warning,
+            )
+            clearsky_radiation: pd.DataFrame = cast("pd.DataFrame", location.get_clearsky(index, dni_extra=dni_extra))
+        daylight = nw.new_series(
+            "daylight_continuous", clearsky_radiation["ghi"].to_numpy(), backend=frame.implementation
         )
+        transformed = frame.with_columns(daylight)
+        native_data = to_native_timeseries(data.data, transformed, index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

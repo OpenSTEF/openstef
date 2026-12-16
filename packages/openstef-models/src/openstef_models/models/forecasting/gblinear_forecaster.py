@@ -11,14 +11,24 @@ and can be more suitable for certain types of time series data where it is impor
 to predict values outside the range of the training data.
 """
 
+from datetime import datetime
 from typing import Annotated, ClassVar, Literal, override
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 from pydantic import Field, PrivateAttr
 from sklearn.preprocessing import StandardScaler
 
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import (
+    DataFrameType,
+    collect_if_lazy,
+    frame_columns,
+    into_narwhals,
+    into_narwhals_timeseries,
+    to_native,
+)
 from openstef_core.datasets.mixins import LeadTime
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.exceptions import InputValidationError, MissingExtraError, NotFittedError
@@ -39,6 +49,35 @@ try:
     import xgboost as xgb
 except ImportError as e:
     raise MissingExtraError("xgboost", "openstef-models", install_extra="xgb-cpu") from e
+
+
+def _column_to_numpy(data: DataFrameType, column: str) -> np.ndarray:
+    native = to_native(collect_if_lazy(into_narwhals(data).select(nw.col(column))))
+    if isinstance(native, pd.DataFrame):
+        return native[column].to_numpy(dtype=np.float64, na_value=np.nan)
+    return np.asarray(native[column].to_numpy(), dtype=np.float64)
+
+
+def _contains_missing_values(data: DataFrameType, columns: list[str]) -> bool:
+    if not columns:
+        return False
+    frame = into_narwhals(data)
+    missing_columns = [
+        (nw.col(column).is_null() | nw.col(column).is_nan().fill_null(False)).any().alias(column) for column in columns
+    ]
+    summary = collect_if_lazy(frame.select(missing_columns))
+    return any(bool(summary.get_column(column).to_list()[0]) for column in columns)
+
+
+def _prediction_input(data: ForecastInputDataset) -> tuple[DataFrameType, pd.DatetimeIndex, datetime]:
+    frame, index_column = into_narwhals_timeseries(data.data)
+    feature_columns = [column for column in data.feature_names if column != data.target_column]
+    forecast_start = data.forecast_start
+    selected = collect_if_lazy(
+        frame.filter(nw.col(index_column) >= forecast_start).select(index_column, *feature_columns)
+    )
+    index = pd.DatetimeIndex(selected.get_column(index_column).to_list(), name=TimeSeriesDataset.index_name)
+    return to_native(selected.select(feature_columns)), index, forecast_start
 
 
 class GBLinearHyperParams(HyperParams):
@@ -220,10 +259,26 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
     def is_fitted(self) -> bool:
         return self._gblinear_model.__sklearn_is_fitted__()
 
-    def _prepare_fit_input(self, data: ForecastInputDataset) -> tuple[pd.DataFrame, np.ndarray, pd.Series]:
-        input_data: pd.DataFrame = data.input_data()
-        # Scale the target variable
-        target: np.ndarray = np.asarray(data.target_series.values)
+    def _prepare_fit_input(
+        self,
+        data: ForecastInputDataset,
+        *,
+        fit_target_scaler: bool = False,
+    ) -> tuple[DataFrameType, np.ndarray, np.ndarray]:
+        frame = into_narwhals(data.data)
+        feature_columns = [column for column in data.feature_names if column != data.target_column]
+        available_columns = frame_columns(frame)
+        selected_columns = [*feature_columns, data.target_column]
+        has_sample_weight = data.sample_weight_column in available_columns
+        if has_sample_weight:
+            selected_columns.append(data.sample_weight_column)
+
+        selected = collect_if_lazy(frame.select(selected_columns))
+        native_data = to_native(selected)
+        input_data = to_native(selected.select(feature_columns))
+        target = _column_to_numpy(native_data, data.target_column)
+        if fit_target_scaler:
+            self._target_scaler.fit(target.reshape(-1, 1))
         target = self._target_scaler.transform(target.reshape(-1, 1)).flatten()
         # Reshape target for multi-quantile objectives
         target = xgb_prepare_target_for_objective(
@@ -232,21 +287,28 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             objective=self.hyperparams.objective,
         )
         # Prepare sample weights
-        sample_weight: pd.Series = data.sample_weight_series
+        sample_weight = (
+            _column_to_numpy(native_data, data.sample_weight_column)
+            if has_sample_weight
+            else np.ones(target.shape[0], dtype=np.float64)
+        )
         return input_data, target, sample_weight
 
     @override
     def fit(self, data: ForecastInputDataset, data_val: ForecastInputDataset | None = None) -> None:
         # Data checks
-        if data.data.isna().any().any():
+        feature_columns = list(data.feature_names)
+        all_columns = [*feature_columns]
+        if data.sample_weight_column in frame_columns(into_narwhals(data.data)):
+            all_columns.append(data.sample_weight_column)
+        if _contains_missing_values(data.data, all_columns):
             raise InputValidationError("There are nan values in the input data. Use imputation transform to fix them.")
-        if len(data.data) == 0:
+        row_count = collect_if_lazy(into_narwhals(data.data).select(nw.len().alias("row_count")))
+        if row_count.get_column("row_count").to_list()[0] == 0:
             raise InputValidationError("The input data is empty after dropping NaN values.")
 
-        # Fit the scalers
-        self._target_scaler.fit(data.target_series.to_frame().to_numpy())
         # Prepare training data
-        input_data, target, sample_weight = self._prepare_fit_input(data)
+        input_data, target, sample_weight = self._prepare_fit_input(data, fit_target_scaler=True)
 
         # Evaluation sets
         eval_set = [(input_data, target)]
@@ -272,11 +334,10 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             raise NotFittedError(self.__class__.__name__)
 
         # Data checks
-        if data.input_data().isna().any().any():
+        input_data, forecast_index, forecast_start = _prediction_input(data)
+        if _contains_missing_values(input_data, frame_columns(into_narwhals(input_data))):
             raise InputValidationError("There are nan values in the input data. Use imputation transform to fix them.")
 
-        # Get input features for prediction
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
         # Generate predictions
         predictions_array: np.ndarray = self._gblinear_model.predict(input_data).reshape(-1, len(self.quantiles))
 
@@ -286,9 +347,11 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
 
         return ForecastDataset.from_quantile_predictions(
             predictions_array,
-            input_data.index,
+            forecast_index,
             self.quantiles,
             data.sample_interval,
+            data_template=data.data,
+            forecast_start=forecast_start,
             target_column=data.target_column,
         )
 
@@ -308,7 +371,7 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         if not self.is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data, forecast_index, _ = _prediction_input(data)
         contribs = get_median_shap_contribs(self._gblinear_model.get_booster(), input_data, self.quantiles)
 
         # Inverse transform for target scaling
@@ -321,7 +384,7 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         contribs[:, -1] = contribs[:, -1] * scale + mean
 
         columns = [*input_data.columns, "bias"]
-        contribs_df = pd.DataFrame(contribs, index=input_data.index, columns=columns)
+        contribs_df = pd.DataFrame(contribs, index=forecast_index, columns=columns)
         return TimeSeriesDataset(data=contribs_df, sample_interval=data.sample_interval)
 
     @property

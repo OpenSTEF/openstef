@@ -47,6 +47,7 @@ from openstef_beam.metrics import (
 from openstef_beam.metrics.metrics_helpers import SampleWeighter
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns, into_narwhals
 from openstef_core.types import AvailableAt, Quantile
 from openstef_core.utils.invariants import not_none
 
@@ -109,10 +110,19 @@ class MetricProvider(BaseConfig):
             QuantileMetricsDict mapping quantile keys to computed metric values.
         """
         _ = full_ground_truth
-        y_true: npt.NDArray[np.floating] = cast(
-            pd.DataFrame, not_none(subset.target_series)
-        ).to_numpy()  # type workaround
-        y_pred: npt.NDArray[np.floating] = subset.quantiles_data.to_numpy()
+        if isinstance(subset.data, pd.DataFrame):
+            y_true: npt.NDArray[np.floating] = cast(
+                pd.DataFrame, not_none(subset.target_series)
+            ).to_numpy()  # type workaround
+            y_pred: npt.NDArray[np.floating] = subset.quantiles_data.to_numpy()
+        else:
+            frame = into_narwhals(subset.data)
+            if subset.target_column not in frame_columns(frame):
+                _ = not_none(subset.target_series)
+            quantile_columns = [quantile.format() for quantile in subset.quantiles]
+            evaluation_data = collect_if_lazy(frame.select([subset.target_column, *quantile_columns]))
+            y_true = cast(npt.NDArray[np.floating], evaluation_data.get_column(subset.target_column).to_numpy())
+            y_pred = cast(npt.NDArray[np.floating], evaluation_data.select(quantile_columns).to_numpy())
 
         return self.compute_probabilistic(y_true, y_pred, subset.quantiles)
 

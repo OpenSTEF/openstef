@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets.validated_datasets import (
@@ -129,6 +130,39 @@ def test_input_data__no_start_returns_all_rows(basic_input_dataset: ForecastInpu
 
     # Assert
     assert len(result) == 6
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_forecast_input_dataset_preserves_polars_and_explicit_metadata(lazy: bool):
+    # Arrange
+    timestamps = [datetime(2025, 1, 1, hour, tzinfo=UTC) for hour in range(3)]
+    polars_data = pl.DataFrame(
+        {
+            "timestamp": timestamps,
+            "load": [100.0, 110.0, 120.0],
+            "temperature": [10.0, 11.0, 12.0],
+            "weights": [1.0, 0.5, 1.0],
+        }
+    )
+    data = polars_data.lazy() if lazy else polars_data
+    forecast_start = timestamps[1]
+
+    # Act
+    dataset = ForecastInputDataset(
+        data=data,
+        sample_interval=timedelta(hours=1),
+        target_column="load",
+        sample_weight_column="weights",
+        forecast_start=forecast_start,
+    )
+    inputs = dataset.input_data(start=forecast_start)
+
+    # Assert
+    assert dataset.forecast_start == forecast_start
+    assert isinstance(inputs, pl.LazyFrame if lazy else pl.DataFrame)
+    input_data = inputs.collect() if lazy else inputs
+    assert input_data.get_column("temperature").to_list() == [11.0, 12.0]
+    assert dataset.sample_weight_series.to_list() == [1.0, 0.5, 1.0]
 
 
 def test_create_forecast_range__correct_range(basic_input_dataset: ForecastInputDataset):
@@ -273,6 +307,31 @@ def test_forecast_dataset__from_quantile_predictions():
     # Assert
     assert sorted(float(q) for q in ds.quantiles) == [0.1, 0.5, 0.9]
     assert len(ds.data) == 2
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_forecast_dataset_preserves_polars_backend_and_metadata(lazy: bool):
+    # Arrange
+    timestamps = [datetime(2025, 1, 1, hour, tzinfo=UTC) for hour in range(2)]
+    predictions = np.array([[90.0, 100.0, 110.0], [95.0, 105.0, 115.0]])
+    template = pl.DataFrame({"timestamp": timestamps, "feature": [1.0, 2.0]})
+    data_template = template.lazy() if lazy else template
+
+    # Act
+    dataset = ForecastDataset.from_quantile_predictions(
+        predictions,
+        pd.DatetimeIndex(timestamps),
+        [Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        timedelta(hours=1),
+        data_template=data_template,
+        forecast_start=timestamps[1],
+    )
+
+    # Assert
+    assert isinstance(dataset.data, pl.LazyFrame if lazy else pl.DataFrame)
+    assert dataset.forecast_start == timestamps[1]
+    forecast_data = dataset.data.collect() if lazy else dataset.data
+    assert forecast_data.get_column("quantile_P50").to_list() == [100.0, 105.0]
 
 
 # ---------------------------------------------------------------------------

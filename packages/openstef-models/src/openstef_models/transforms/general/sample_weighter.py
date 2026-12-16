@@ -11,14 +11,22 @@ emphasizing high-value periods for improved model performance on peak loads.
 import logging
 from typing import Literal, override
 
+import narwhals as nw
 import numpy as np
 from pydantic import Field, PrivateAttr
 
+try:
+    from sklearn.preprocessing import StandardScaler
+except ImportError as e:
+    from openstef_core.exceptions import MissingExtraError
+
+    raise MissingExtraError("sklearn", package="openstef-models") from e
+
 from openstef_core.base_model import BaseConfig
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms.dataset_transforms import TimeSeriesTransform
-from openstef_models.transforms.general.scaler import StandardScaler
 
 
 class SampleWeightConfig(BaseConfig):
@@ -128,7 +136,11 @@ class SampleWeighter(BaseConfig, TimeSeriesTransform):
             )
             return
 
-        target = np.asarray(data.data[self.target_column].dropna().values)
+        frame = into_narwhals(data.data)
+        target_column = nw.col(self.target_column)
+        valid_target = ~(target_column.is_null() | target_column.is_nan().fill_null(False))
+        target_values = collect_if_lazy(frame.filter(valid_target).select(self.target_column))
+        target = np.asarray(target_values.get_column(self.target_column).to_list(), dtype=np.float64)
         self._scaler.fit(target.reshape(-1, 1))
 
         self._is_fitted = True
@@ -144,22 +156,24 @@ class SampleWeighter(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        df = data.data.copy(deep=False)
-        df[self.sample_weight_column] = 1.0  # default uniform weight
-
-        # Set weights only for rows where target is not NaN
-        mask = df[self.target_column].notna()
-        target_series = df.loc[mask, self.target_column]
-        target = np.asarray(target_series.values, dtype=np.float64)
+        frame = into_narwhals(data.data)
+        target_column = nw.col(self.target_column)
+        valid_target = ~(target_column.is_null() | target_column.is_nan().fill_null(False))
+        target_values = collect_if_lazy(frame.select(self.target_column))
+        target = np.asarray(
+            [value for value in target_values.get_column(self.target_column).to_list() if value is not None],
+            dtype=np.float64,
+        )
+        target = target[~np.isnan(target)]
 
         # Normalize target values using the fitted scaler
         if self.normalize_target and target.size > 0:
             target = self._scaler.transform(target.reshape(-1, 1)).flatten()
 
         weights = self._calculate_weights(target)
-
-        df.loc[mask, self.sample_weight_column] = weights
-        return data.copy_with(df)
+        weight_iter = iter(weights)
+        sample_weights = [next(weight_iter) if value is not None and not np.isnan(value) else 1.0 for value in target_values.get_column(self.target_column).to_list()]
+        return data.copy_with(hstack_columns(data.data, {self.sample_weight_column: sample_weights}))
 
     def _calculate_weights(self, target: np.ndarray) -> np.ndarray:
         """Calculate sample weights based on the configured method.

@@ -10,11 +10,12 @@ Completeness is defined as the ratio of non-missing values to the total number o
 
 from typing import override
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals
 from openstef_core.exceptions import InsufficientlyCompleteError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -60,7 +61,7 @@ class CompletenessChecker(BaseConfig, TimeSeriesTransform):
         description="Threshold for completeness below which the data is considered insufficiently complete.",
     )
 
-    def _calculate_sufficiently_complete(self, data: pd.DataFrame) -> bool:
+    def _calculate_sufficiently_complete(self, data: TimeSeriesDataset) -> bool:
         """Check if the DataFrame is sufficiently complete.
 
         Args:
@@ -72,7 +73,7 @@ class CompletenessChecker(BaseConfig, TimeSeriesTransform):
         completeness = self._calculate_completeness(data)
         return completeness >= self.completeness_threshold
 
-    def _calculate_completeness(self, data: pd.DataFrame) -> float:
+    def _calculate_completeness(self, data: TimeSeriesDataset) -> float:
         """Calculate how complete the input DataFrame is.
 
         Args:
@@ -81,18 +82,30 @@ class CompletenessChecker(BaseConfig, TimeSeriesTransform):
         Returns:
             A float indicating the completeness of the DataFrame.
         """
-        if self.columns:
-            data = data[self.columns]
+        columns = self.columns or data.feature_names
 
         if not self.weights:
-            self.weights = dict.fromkeys(data.columns, 1.0)
+            self.weights = dict.fromkeys(columns, 1.0)
+
+        if not columns:
+            return 0.0
+
+        frame = into_narwhals(data.data)
+        summary = collect_if_lazy(
+            frame.select(
+                nw.len().alias("row_count"),
+                *(nw.col(column).count().alias(column) for column in columns),
+            )
+        )
+        row_count = summary.get_column("row_count").to_list()[0]
 
         weighted_completeness = 0.0
         total_weight = 0.0
 
-        for col in data.columns:
-            weight = self.weights.get(col, 1.0)
-            col_completeness = 1.0 - (data[col].isna().sum() / len(data)) if len(data) > 0 else 0.0
+        for column in columns:
+            weight = self.weights.get(column, 1.0)
+            non_null_count = summary.get_column(column).to_list()[0]
+            col_completeness = non_null_count / row_count if row_count > 0 else 0.0
             weighted_completeness += weight * col_completeness
             total_weight += weight
 
@@ -111,8 +124,8 @@ class CompletenessChecker(BaseConfig, TimeSeriesTransform):
         Raises:
             InsufficientlyCompleteError: If the dataset is not sufficiently complete.
         """
-        if not self._calculate_sufficiently_complete(data=data.data):
-            completeness = self._calculate_completeness(data=data.data)
+        if not self._calculate_sufficiently_complete(data=data):
+            completeness = self._calculate_completeness(data=data)
             msg = f"The dataset is not sufficiently complete. Completeness: {completeness:.2f}"
             raise InsufficientlyCompleteError(msg)
 

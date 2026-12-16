@@ -14,11 +14,12 @@ from datetime import timedelta
 
 import pandas as pd
 
+from openstef_core.datasets.dataframe import DataFrameType, frame_columns, into_narwhals
 from openstef_core.datasets.mixins import TimeSeriesMixin
 from openstef_core.exceptions import InvalidColumnTypeError, MissingColumnsError, TimeSeriesValidationError
 
 
-def validate_required_columns(df: pd.DataFrame, required_columns: Sequence[str]) -> None:
+def validate_required_columns(df: DataFrameType, required_columns: Sequence[str]) -> None:
     """Check if the dataset contains all required columns.
 
     Validates that the dataset includes all specified required columns,
@@ -31,9 +32,10 @@ def validate_required_columns(df: pd.DataFrame, required_columns: Sequence[str])
     Raises:
         MissingColumnsError: If any required columns are missing from the dataset.
     """
-    missing_columns = [col for col in required_columns if col not in df.columns]
+    columns = frame_columns(into_narwhals(df))
+    missing_columns = [col for col in required_columns if col not in columns]
     if missing_columns:
-        raise MissingColumnsError(missing_columns=missing_columns, columns=df.columns.tolist())
+        raise MissingColumnsError(missing_columns=missing_columns, columns=columns)
 
 
 def validate_disjoint_columns(datasets: Iterable[TimeSeriesMixin]) -> list[str]:

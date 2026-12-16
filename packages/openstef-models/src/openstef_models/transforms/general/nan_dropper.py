@@ -11,10 +11,12 @@ columns, useful for data cleaning and ensuring complete cases for model training
 import logging
 from typing import override
 
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
 
@@ -66,11 +68,22 @@ class NaNDropper(BaseConfig, TimeSeriesTransform):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         features = self.selection.resolve(data.feature_names)
-        original_row_count = len(data.data)
+        frame = into_narwhals(data.data)
+        valid_row = nw.lit(True)
+        for feature in features:
+            column = nw.col(feature)
+            valid_row = valid_row & ~column.is_null() & ~column.is_nan().fill_null(False)
 
-        # Drop rows containing NaN in selected columns
-        transformed_data = data.data.dropna(subset=features)
-        dropped_count = original_row_count - len(transformed_data)
+        counts = collect_if_lazy(
+            frame.select(
+                nw.len().alias("original_row_count"),
+                nw.when(valid_row).then(1).otherwise(0).sum().alias("kept_row_count"),
+            )
+        )
+        original_row_count = counts.get_column("original_row_count").to_list()[0]
+        kept_row_count = counts.get_column("kept_row_count").to_list()[0]
+        dropped_count = original_row_count - kept_row_count
+        transformed_data = to_native(frame.filter(valid_row))
 
         # Log warning if substantial percentage of rows was dropped
         if original_row_count > 0 and dropped_count / original_row_count > self.warn_threshold:

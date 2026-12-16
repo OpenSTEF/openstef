@@ -9,16 +9,15 @@ based on temperature, pressure, and relative humidity columns using established 
 """
 
 import logging
-from typing import Any, Literal, override
+from typing import Literal, override
 
-import numpy as np
-import pandas as pd
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import into_narwhals, to_native
 from openstef_core.transforms import TimeSeriesTransform
-from openstef_core.utils.pandas import as_float_series
 
 type AirRelatedFeatureName = Literal["saturation_vapour_pressure", "vapour_pressure", "dewpoint", "air_density"]
 
@@ -82,7 +81,7 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
     _logger: logging.Logger = PrivateAttr(default=logging.getLogger(__name__))
 
     @staticmethod
-    def _calculate_saturation_vapour_pressure(temperature: pd.Series) -> pd.Series:
+    def _calculate_saturation_vapour_pressure(temperature: nw.Expr) -> nw.Expr:
         """Calculate saturation vapour pressure of water using the Buck equation.
 
         Args:
@@ -101,17 +100,15 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
         d: float = 257.14
 
         # Calculate saturation vapor pressure and convert from kPa to Pa
-        temperature = as_float_series(temperature)
-        return pd.Series(a * np.exp((b - temperature / c) * (temperature / (d + temperature))) * 1000)
+        return a * ((b - temperature / c) * (temperature / (d + temperature))).exp() * 1000
 
-    def _calculate_vapour_pressure(self, temperature: pd.Series, relative_humidity: pd.Series) -> pd.Series:
-        relative_humidity = as_float_series(relative_humidity)
+    def _calculate_vapour_pressure(self, temperature: nw.Expr, relative_humidity: nw.Expr) -> nw.Expr:
         saturation_vapour_pressure = self._calculate_saturation_vapour_pressure(temperature)
         relative_humidity_fraction = relative_humidity / 100
         return relative_humidity_fraction * saturation_vapour_pressure
 
     @staticmethod
-    def _calculate_dewpoint(temperature: pd.Series, relative_humidity: pd.Series) -> pd.Series:
+    def _calculate_dewpoint(temperature: nw.Expr, relative_humidity: nw.Expr) -> nw.Expr:
         """Calculate the dew point using the Magnus Formula.
 
         Args:
@@ -128,16 +125,14 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
         b: float = 17.625
 
         # Convert percentage to fraction
-        temperature = as_float_series(temperature)
-        relative_humidity = as_float_series(relative_humidity)
         relative_humidity_fraction = relative_humidity / 100
 
-        gamma = np.log(relative_humidity_fraction) + (b * temperature) / (c + temperature)
-        return pd.Series(c * gamma / (b - gamma))
+        gamma = relative_humidity_fraction.log() + (b * temperature) / (c + temperature)
+        return c * gamma / (b - gamma)
 
     def _calculate_air_density(
-        self, temperature: pd.Series, relative_humidity: pd.Series, pressure: pd.Series
-    ) -> pd.Series:
+        self, temperature: nw.Expr, relative_humidity: nw.Expr, pressure: nw.Expr
+    ) -> nw.Expr:
         """Calculate the air density of humid air.
 
         Args:
@@ -156,13 +151,10 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
         m_v: float = 0.018016  # kg/mol
         k: float = 273.15  # To convert Celsius to Kelvin
 
-        temperature = as_float_series(temperature)
-        relative_humidity = as_float_series(relative_humidity)
-        pressure = as_float_series(pressure)
         pressure_pa = pressure * 100
 
         vapour_pressure = self._calculate_vapour_pressure(temperature, relative_humidity)
-        dry_pressure: pd.Series[Any] = pressure_pa - vapour_pressure
+        dry_pressure = pressure_pa - vapour_pressure
 
         return (dry_pressure * m_d + vapour_pressure * m_v) / (r * (temperature + k))
 
@@ -184,30 +176,40 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             self.relative_humidity_column in data.feature_names,
         )
 
-        new_df = data.data.copy(deep=False)
+        frame = into_narwhals(data.data)
+        expressions: list[nw.Expr] = []
         if "saturation_vapour_pressure" in self.included_features and has_temperature:
-            new_df["saturation_vapour_pressure"] = self._calculate_saturation_vapour_pressure(
-                temperature=new_df[self.temperature_column]
+            expressions.append(
+                self._calculate_saturation_vapour_pressure(nw.col(self.temperature_column)).alias(
+                    "saturation_vapour_pressure"
+                )
             )
 
         if "vapour_pressure" in self.included_features and has_humidity and has_temperature:
-            new_df["vapour_pressure"] = self._calculate_vapour_pressure(
-                temperature=new_df[self.temperature_column], relative_humidity=new_df[self.relative_humidity_column]
+            expressions.append(
+                self._calculate_vapour_pressure(
+                    temperature=nw.col(self.temperature_column), relative_humidity=nw.col(self.relative_humidity_column)
+                ).alias("vapour_pressure")
             )
 
         if "dewpoint" in self.included_features and has_temperature and has_humidity:
-            new_df["dewpoint"] = self._calculate_dewpoint(
-                temperature=new_df[self.temperature_column], relative_humidity=new_df[self.relative_humidity_column]
+            expressions.append(
+                self._calculate_dewpoint(
+                    temperature=nw.col(self.temperature_column), relative_humidity=nw.col(self.relative_humidity_column)
+                ).alias("dewpoint")
             )
 
         if "air_density" in self.included_features and has_temperature and has_humidity and has_pressure:
-            new_df["air_density"] = self._calculate_air_density(
-                temperature=new_df[self.temperature_column],
-                relative_humidity=new_df[self.relative_humidity_column],
-                pressure=new_df[self.pressure_column],
+            expressions.append(
+                self._calculate_air_density(
+                    temperature=nw.col(self.temperature_column),
+                    relative_humidity=nw.col(self.relative_humidity_column),
+                    pressure=nw.col(self.pressure_column),
+                ).alias("air_density")
             )
 
-        return data.copy_with(new_df, is_sorted=True)
+        transformed_data = to_native(frame.with_columns(expressions)) if expressions else data.data
+        return data.copy_with(transformed_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

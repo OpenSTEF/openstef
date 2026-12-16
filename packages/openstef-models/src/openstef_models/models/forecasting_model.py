@@ -14,10 +14,9 @@ import logging
 from abc import abstractmethod
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from functools import partial
 from typing import Self, cast, override
 
-import numpy as np
+import narwhals as nw
 import pandas as pd
 from pydantic import Field, PrivateAttr, model_validator
 
@@ -28,6 +27,13 @@ from openstef_core.datasets import (
     ForecastDataset,
     ForecastInputDataset,
     TimeSeriesDataset,
+)
+from openstef_core.datasets.dataframe import (
+    collect_if_lazy,
+    frame_columns,
+    into_narwhals,
+    into_narwhals_timeseries,
+    to_native_timeseries,
 )
 from openstef_core.datasets.timeseries_dataset import validate_horizons_present
 from openstef_core.exceptions import InsufficientlyCompleteError, NotFittedError, PredictError
@@ -269,7 +275,13 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         input_data = self.preprocessing.transform(data=data)
         input_data = restore_target(dataset=input_data, original_dataset=data, target_column=self.target_column)
 
-        input_data_start = cast("pd.Series[pd.Timestamp]", input_data.index).min().to_pydatetime()
+        if isinstance(input_data.data, pd.DataFrame):
+            input_data_start = cast("pd.Series[pd.Timestamp]", input_data.index).min().to_pydatetime()
+        else:
+            first_timestamp = collect_if_lazy(
+                into_narwhals(input_data.data).select(nw.col(input_data.index_name).min())
+            )
+            input_data_start = cast(datetime, first_timestamp.get_column(input_data.index_name).to_list()[0])
         input_data_cutoff = input_data_start + self.cutoff_history
         if forecast_start is not None and forecast_start < input_data_cutoff:
             input_data_cutoff = forecast_start
@@ -380,10 +392,10 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         return self._calculate_score(prediction=prediction)
 
     def _calculate_score(self, prediction: ForecastDataset) -> SubsetMetric:
-        if prediction.target_series is None:
+        if prediction.target_column not in frame_columns(into_narwhals(prediction.data)):
             raise ValueError("Prediction dataset must contain target series for scoring.")
 
-        prediction = prediction.pipe_pandas(pd.DataFrame.dropna, subset=[self.target_column])
+        prediction = _drop_missing_target(prediction, self.target_column)
 
         pipeline = EvaluationPipeline(
             config=EvaluationConfig(available_ats=[], lead_times=[self.max_horizon]),
@@ -535,8 +547,10 @@ class ForecastingModel(BaseForecastingModel):
         """
         validate_horizons_present(data, self.forecaster.horizons)
 
-        target_dropna = partial(pd.DataFrame.dropna, subset=[self.target_column])
-        if data.pipe_pandas(target_dropna).data.empty:
+        frame = into_narwhals(data.data)
+        valid_target = ~(nw.col(self.target_column).is_null() | nw.col(self.target_column).is_nan().fill_null(False))
+        valid_target_count = collect_if_lazy(frame.filter(valid_target).select(nw.len().alias("valid_target_count")))
+        if valid_target_count.get_column("valid_target_count").to_list()[0] == 0:
             msg = (
                 f"No training data available after dropping NaN targets in column '{self.target_column}'. "
                 "Cannot fit the forecasting model."
@@ -552,9 +566,9 @@ class ForecastingModel(BaseForecastingModel):
         input_data_test = self.prepare_input(data=data_test) if data_test else None
 
         # Drop target column nan's from training data. One can not train on missing targets.
-        input_data_train = input_data_train.pipe_pandas(target_dropna)
-        input_data_val = input_data_val.pipe_pandas(target_dropna) if input_data_val else None
-        input_data_test = input_data_test.pipe_pandas(target_dropna) if input_data_test else None
+        input_data_train = _drop_missing_target(input_data_train, self.target_column)
+        input_data_val = _drop_missing_target(input_data_val, self.target_column) if input_data_val else None
+        input_data_test = _drop_missing_target(input_data_test, self.target_column) if input_data_test else None
 
         # Transform the input data to a valid forecast input and split into train/val/test
         input_data_train, input_data_val, input_data_test = self.data_splitter.split_dataset(
@@ -646,33 +660,49 @@ def restore_target[T: TimeSeriesDataset](
         Dataset with the target column restored from the original dataset,
         except where the OutlierHandler introduced NaN.
     """
-    target_series = original_dataset.select_features([target_column]).select_version().data[target_column]
+    original_target = original_dataset.select_features([target_column]).select_version()
+    frame, index_column = into_narwhals_timeseries(dataset.data)
+    source_frame, source_index_column = into_narwhals_timeseries(original_target.data)
+    timestamp_dtype = frame.collect_schema()[index_column] if isinstance(frame, nw.LazyFrame) else frame.schema[index_column]
+    restored_column = "__restored_target__"
+    while restored_column in frame_columns(frame):
+        restored_column = f"_{restored_column}"
+    source_target = source_frame.select(
+        nw.col(source_index_column).cast(timestamp_dtype).alias(index_column),
+        nw.col(target_column).alias(restored_column),
+    )
+    frame = frame.join(source_target, on=index_column, how="left")
 
-    def _transform_restore_target(df: pd.DataFrame) -> pd.DataFrame:
-        original_values = df.index.map(target_series)  # ty: ignore[invalid-argument-type]
-        restored = pd.Series(original_values, index=df.index, name=target_column)
+    sentinel_column = f"{OUTLIER_NAN_MASK_PREFIX}{target_column}__"
+    columns = frame_columns(frame)
+    restored_target = nw.col(restored_column)
+    if sentinel_column in columns:
+        outlier_mask = nw.col(sentinel_column).fill_null(False)
+        summary = collect_if_lazy(
+            frame.select(nw.when(outlier_mask).then(1).otherwise(0).sum().alias("preserved_outlier_count"))
+        )
+        preserved_outlier_count = summary.get_column("preserved_outlier_count").to_list()[0]
+        if preserved_outlier_count:
+            _logger.warning(
+                "Preserving %d NaN values in target column '%s' introduced by outlier handling.",
+                preserved_outlier_count,
+                target_column,
+            )
+            restored_target = nw.when(outlier_mask).then(None).otherwise(restored_target)
 
-        # Preserve NaN values introduced by the OutlierHandler for the target column.
-        sentinel_col = f"{OUTLIER_NAN_MASK_PREFIX}{target_column}__"
-        if sentinel_col in df.columns:
-            outlier_mask = df[sentinel_col].astype(bool)
-            if outlier_mask.any():
-                n_preserved = int(outlier_mask.sum())
-                _logger.warning(
-                    "Preserving %d NaN values in target column '%s' introduced by outlier handling.",
-                    n_preserved,
-                    target_column,
-                )
-                restored[outlier_mask] = np.nan
+    sentinel_columns = [column for column in columns if column.startswith(OUTLIER_NAN_MASK_PREFIX)]
+    frame = frame.with_columns(restored_target.alias(target_column)).drop([restored_column, *sentinel_columns])
+    frame = frame.sort(by=[index_column])
+    restored_data = to_native_timeseries(dataset.data, frame, index_column)
+    return cast(T, dataset._copy_with_data(restored_data))
 
-        # Remove all outlier sentinel columns — they are not model features.
-        sentinel_cols = [c for c in df.columns if c.startswith(OUTLIER_NAN_MASK_PREFIX)]
-        if sentinel_cols:
-            df = df.drop(columns=sentinel_cols)
 
-        return df.assign(**{target_column: restored})
-
-    return dataset.pipe_pandas(_transform_restore_target)
+def _drop_missing_target[T: TimeSeriesDataset](dataset: T, target_column: str) -> T:
+    frame, index_column = into_narwhals_timeseries(dataset.data)
+    target = nw.col(target_column)
+    valid_target = ~(target.is_null() | target.is_nan().fill_null(False))
+    filtered_data = to_native_timeseries(dataset.data, frame.filter(valid_target), index_column)
+    return cast(T, dataset._copy_with_data(filtered_data))
 
 
 __all__ = ["BaseForecastingModel", "ForecastingModel", "ModelFitResult", "restore_target"]

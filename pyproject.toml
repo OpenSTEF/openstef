@@ -117,6 +117,8 @@ notebooks = [
   "ipykernel>=6.29",
   "jupytext>=1.19.1",
   "nbconvert>=7.16",
+  "polars>=1.35,<2",
+  "psutil>=6",
 ]
 typecheck = [
   "microsoft-python-type-stubs",

@@ -11,6 +11,7 @@ from pydantic import PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import frame_columns, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.datasets.validation import validate_required_columns
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
@@ -56,11 +57,15 @@ class InputConsistencyChecker(BaseConfig, TimeSeriesTransform):
             self._logger.warning("Input data contains extra columns not seen during fitting: %s", extra_columns)
 
         # Ensure features are ordered.
-        internal_columns = [col for col in data.data.columns if col not in data.feature_names]
-        columns_ordered = [*internal_columns, *self._feature_names]
+        frame, index_column = into_narwhals_timeseries(data.data)
+        internal_columns = [
+            column for column in frame_columns(frame) if column != index_column and column not in data.feature_names
+        ]
+        columns_ordered = [index_column, *internal_columns, *self._feature_names]
 
-        df = data.data[columns_ordered]
-        return data.copy_with(data=df)
+        selected = frame.select(columns_ordered)
+        native_data = to_native_timeseries(data.data, selected, index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

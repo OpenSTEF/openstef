@@ -11,12 +11,12 @@ based on wind speed data from measurements, forecasts, or model outputs.
 import logging
 from typing import override
 
-import numpy as np
-import pandas as pd
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import into_narwhals, to_native
 from openstef_core.transforms import TimeSeriesTransform
 
 
@@ -82,7 +82,7 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
 
     _logger: logging.Logger = PrivateAttr(default=logging.getLogger(__name__))
 
-    def _calculate_wind_speed_at_hub_height(self, wind_speed: pd.Series) -> pd.Series:
+    def _calculate_wind_speed_at_hub_height(self, wind_speed: nw.Expr) -> nw.Expr:
         """Calculates wind speed at hub height based on wind speed at reference height.
 
         Args:
@@ -97,7 +97,7 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
         alpha = 0.143
         return wind_speed * (self.hub_height / self.reference_height) ** alpha
 
-    def _calculate_wind_power(self, wind_speed_hub_height: pd.Series) -> pd.Series:
+    def _calculate_wind_power(self, wind_speed_hub_height: nw.Expr) -> nw.Expr:
         """Calculates wind power from wind speed at hub height.
 
         Values are related through the power curve, which is described by the rated power, steepness and slope center.
@@ -109,9 +109,7 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
         Returns:
             A series of wind power values in Watt.
         """
-        wind_speed_values = wind_speed_hub_height.to_numpy(dtype=np.float64, na_value=np.nan)
-        generated_power = self.rated_power / (1 + np.exp(-self.steepness * (wind_speed_values - self.slope_center)))
-        return pd.Series(generated_power, index=wind_speed_hub_height.index)
+        return self.rated_power / (1 + (-self.steepness * (wind_speed_hub_height - self.slope_center)).exp())
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
@@ -121,15 +119,16 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
             )
             return data
 
-        df = data.data.copy(deep=False)
-        if self.windspeed_hub_height_column not in df.columns:
-            df[self.windspeed_hub_height_column] = self._calculate_wind_speed_at_hub_height(
-                df[self.windspeed_reference_column]
-            )
+        frame = into_narwhals(data.data)
+        if self.windspeed_hub_height_column not in data.feature_names:
+            reference_speed = nw.col(self.windspeed_reference_column).cast(nw.Float64)
+            hub_speed = self._calculate_wind_speed_at_hub_height(reference_speed)
+            frame = frame.with_columns(hub_speed.alias(self.windspeed_hub_height_column))
 
-        df[self.feature_name] = self._calculate_wind_power(df[self.windspeed_hub_height_column])
-
-        return data.copy_with(data=df, is_sorted=True)
+        wind_speed = nw.col(self.windspeed_hub_height_column).cast(nw.Float64)
+        power = self._calculate_wind_power(wind_speed)
+        frame = frame.with_columns(power.alias(self.feature_name))
+        return data.copy_with(data=to_native(frame), is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

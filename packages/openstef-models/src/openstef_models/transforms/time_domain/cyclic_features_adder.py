@@ -10,14 +10,15 @@ features from datetime indices in time series datasets based on sine and cosine
 components.
 """
 
+from math import pi
 from typing import Literal, override
 
-import numpy as np
-import pandas as pd
+import narwhals as nw
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 NUM_DAYS_IN_YEAR = 365.25
@@ -73,34 +74,6 @@ class CyclicFeaturesAdder(BaseConfig, TimeSeriesTransform):
         "Options are 'time_of_day', 'season', 'day_of_week', and 'month'.",
     )
 
-    @staticmethod
-    def _compute_cyclic_feature(
-        phase: pd.Index,
-        period: float,
-        index: pd.Index,
-        name: str,
-    ) -> pd.DataFrame:
-        """Compute sine and cosine components for cyclic encoding.
-
-        Args:
-            phase: Position in cycle (e.g., day of year, hour of day).
-            period: Complete cycle length (e.g., 365.25 for yearly).
-            index: Index to align the resulting DataFrame.
-            name: Base name for the resulting columns.
-
-        Returns:
-            DataFrame with sine and cosine columns.
-        """
-        t = 2 * np.pi * phase / period
-
-        return pd.DataFrame(
-            {
-                f"{name}_sine": np.sin(t),
-                f"{name}_cosine": np.cos(t),
-            },
-            index=index,
-        )
-
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         """Transform dataset by adding cyclic features as new columns.
@@ -112,54 +85,32 @@ class CyclicFeaturesAdder(BaseConfig, TimeSeriesTransform):
             New TimeSeriesDataset with original data plus cyclic features
             (number depends on included_features configuration).
         """
-        features: list[pd.DataFrame] = []
-        if "season" in self.included_features:
-            features.append(
-                self._compute_cyclic_feature(
-                    phase=data.index.dayofyear,
-                    period=NUM_DAYS_IN_YEAR,
-                    index=data.index,
-                    name="season",
-                )
-            )
+        if not self.included_features:
+            return data
 
-        if "day_of_week" in self.included_features:
-            features.append(
-                self._compute_cyclic_feature(
-                    phase=data.index.day_of_week,
-                    period=NUM_DAYS_IN_WEEK,
-                    index=data.index,
-                    name="day_of_week",
-                )
-            )
-
-        if "month" in self.included_features:
-            features.append(
-                self._compute_cyclic_feature(
-                    phase=data.index.month,
-                    period=NUM_MONTHS_IN_YEAR,
-                    index=data.index,
-                    name="month",
-                )
-            )
-
-        if "time_of_day" in self.included_features:
-            features.append(
-                self._compute_cyclic_feature(
-                    phase=data.index.hour * 3600 + data.index.minute * 60 + data.index.second,
-                    period=NUM_SECONDS_IN_A_DAY,
-                    index=data.index,
-                    name="time_of_day",
-                )
-            )
-
-        return TimeSeriesDataset(
-            data=pd.concat(
-                [data.data, *features],
-                axis=1,
+        frame, index_column = into_narwhals_timeseries(data.data)
+        timestamp = nw.col(index_column)
+        local_timestamp = timestamp.dt.replace_time_zone(None)
+        phases = {
+            "season": (local_timestamp.dt.ordinal_day(), NUM_DAYS_IN_YEAR),
+            "day_of_week": (timestamp.dt.weekday() - 1, NUM_DAYS_IN_WEEK),
+            "month": (timestamp.dt.month(), NUM_MONTHS_IN_YEAR),
+            "time_of_day": (
+                timestamp.dt.hour().cast(nw.Int64) * 3600
+                + timestamp.dt.minute().cast(nw.Int64) * 60
+                + timestamp.dt.second().cast(nw.Int64),
+                NUM_SECONDS_IN_A_DAY,
             ),
-            sample_interval=data.sample_interval,
-        )
+        }
+        features = []
+        for name in ("season", "day_of_week", "month", "time_of_day"):
+            if name in self.included_features:
+                phase, period = phases[name]
+                angle = 2 * pi * phase / period
+                features.extend([angle.sin().alias(f"{name}_sine"), angle.cos().alias(f"{name}_cosine")])
+
+        native_data = to_native_timeseries(data.data, frame.with_columns(features), index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

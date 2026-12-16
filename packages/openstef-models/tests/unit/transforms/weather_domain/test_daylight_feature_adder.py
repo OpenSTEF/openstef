@@ -7,6 +7,7 @@
 from datetime import timedelta
 
 import pandas as pd
+import polars as pl
 import pytest
 from pydantic_extra_types.coordinate import Coordinate, Latitude, Longitude
 
@@ -100,3 +101,22 @@ def test_daylight_features_different_coordinates():
 
     # June 21st: summer in north, winter in south - should be significantly different
     assert amsterdam_daylight != capetown_daylight, "Different coordinates should give different daylight values"
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_daylight_features_preserve_polars_backend_and_match_pandas(lazy: bool):
+    # Arrange
+    index = pd.date_range("2025-06-01 12:00:00", periods=3, freq="h", tz="Europe/Amsterdam")
+    coordinate = Coordinate(latitude=Latitude(52.0), longitude=Longitude(5.0))
+    pandas_dataset = TimeSeriesDataset(pd.DataFrame({"load": [1.0, 2.0, 3.0]}, index=index), timedelta(hours=1))
+    expected = DaylightFeatureAdder(coordinate=coordinate).transform(pandas_dataset).data["daylight_continuous"]
+    native_data = pl.DataFrame({"timestamp": index.to_pydatetime().tolist(), "load": [1.0, 2.0, 3.0]})
+    data = native_data.lazy() if lazy else native_data
+
+    # Act
+    result = DaylightFeatureAdder(coordinate=coordinate).transform(TimeSeriesDataset(data, timedelta(hours=1)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    assert result_data.get_column("daylight_continuous").to_list() == pytest.approx(expected.tolist())

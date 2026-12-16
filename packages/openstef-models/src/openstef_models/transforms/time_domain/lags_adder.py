@@ -14,12 +14,14 @@ import math
 from datetime import timedelta
 from typing import Any, cast, override
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset, validate_horizons_present
+from openstef_core.datasets.dataframe import frame_columns, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_core.types import LeadTime
 from openstef_core.utils import timedelta_to_isoformat
@@ -149,99 +151,59 @@ class LagsAdder(BaseConfig, TimeSeriesTransform):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         validate_horizons_present(data, self.horizons)
+        frame, index_column = into_narwhals_timeseries(data.data)
+        existing_columns = set(frame_columns(frame))
+        timestamp_dtype = frame.collect_schema()[index_column] if isinstance(frame, nw.LazyFrame) else frame.schema[index_column]
+        has_horizon_column = data.horizon_column in existing_columns
+        join_keys = [index_column]
+        if has_horizon_column:
+            join_keys.append(data.horizon_column)
 
-        df = data.data.copy(deep=False)
+        materialized_lags = sorted(
+            {lag for lags in self._horizon_lags.values() for lag in lags}, reverse=len(self.horizons) == 1
+        )
+        for lag in materialized_lags:
+            feature_name = self._lag_feature(lag)
+            if feature_name in existing_columns:
+                frame = frame.drop(feature_name)
 
-        if len(self.horizons) == 1:
-            df = self._transform_single_horizon(df)
-        else:
-            df = self._transform_versioned(df, horizon_column=data.horizon_column)
+            source_columns = [(nw.col(index_column) + lag).cast(timestamp_dtype).alias(index_column)]
+            if has_horizon_column:
+                source_columns.append(nw.col(data.horizon_column))
+            source_columns.append(nw.col(self.target_column).alias(feature_name))
+            frame = frame.join(frame.select(source_columns), on=join_keys, how="left")
 
-        return data.copy_with(data=df, is_sorted=True)
+            if has_horizon_column:
+                valid_horizons = [
+                    horizon.value for horizon, valid_lags in self._horizon_lags.items() if lag in valid_lags
+                ]
+                frame = frame.with_columns(
+                    nw.when(nw.col(data.horizon_column).is_in(valid_horizons))
+                    .then(nw.col(feature_name))
+                    .otherwise(None)
+                    .alias(feature_name)
+                )
 
-    def _transform_single_horizon(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Add lag features for a single-horizon dataset.
+            if self.lag_fallback_offset is None:
+                continue
 
-        Returns:
-            DataFrame with lag feature columns added.
-        """
-        horizon = self.horizons[0]
-        valid_lags = self._horizon_lags.get(horizon, [])
-
-        for lag in valid_lags:
-            df[self._lag_feature(lag)] = df[self.target_column].shift(freq=lag)
-
-        if self.lag_fallback_offset is not None:
-            df = self._apply_fallback(df, valid_lags)
-
-        return df
-
-    def _transform_versioned(self, df: pd.DataFrame, *, horizon_column: str) -> pd.DataFrame:
-        """Add lag features for a multi-horizon (versioned) dataset.
-
-        Returns:
-            DataFrame with lag feature columns added per horizon.
-        """
-        # Pre-create all feature columns with NaN
-        all_possible_lags = sorted({lag for lags in self._horizon_lags.values() for lag in lags})
-        for lag in all_possible_lags:
-            df[self._lag_feature(lag)] = np.nan
-
-        # Fill in values where they're valid for each horizon
-        for horizon, valid_lags in self._horizon_lags.items():
-            horizon_mask = df[horizon_column] == horizon.value
-
-            for lag in valid_lags:
-                feature_name = self._lag_feature(lag)
-                df.loc[horizon_mask, feature_name] = df.loc[horizon_mask, self.target_column].shift(freq=lag)
-
-        # Apply fallback per horizon
-        if self.lag_fallback_offset is not None:
-            for horizon, valid_lags in self._horizon_lags.items():
-                horizon_mask = df[horizon_column] == horizon.value
-                df = self._apply_fallback(df, valid_lags, mask=horizon_mask)
-
-        return df
-
-    def _apply_fallback(
-        self,
-        df: pd.DataFrame,
-        valid_lags: list[timedelta],
-        mask: pd.Series | None = None,
-    ) -> pd.DataFrame:
-        """Fill NaN lag values using a single-step fallback shift.
-
-        For each lag L, fills NaN cells with the target shifted by L + lag_fallback_offset,
-        but only if L + lag_fallback_offset <= history_available (window guard).
-
-        Returns:
-            DataFrame with NaN lag values filled where fallback was available.
-        """
-        if self.lag_fallback_offset is None:
-            return df
-
-        target = df[self.target_column]
-
-        for lag in valid_lags:
             fallback_lag = lag + self.lag_fallback_offset
-            # Window guard: skip if the fallback lag exceeds available history
             if fallback_lag > self.history_available:
                 continue
 
-            feature_name = self._lag_feature(lag)
-            fallback_values = target.shift(freq=fallback_lag)
-            original = df[feature_name].copy()
+            fallback_column = f"__{feature_name}_fallback"
+            fallback_columns = [(nw.col(index_column) + fallback_lag).cast(timestamp_dtype).alias(index_column)]
+            if has_horizon_column:
+                fallback_columns.append(nw.col(data.horizon_column))
+            fallback_columns.append(nw.col(self.target_column).alias(fallback_column))
+            frame = frame.join(frame.select(fallback_columns), on=join_keys, how="left")
+            is_missing = nw.col(feature_name).is_null() | nw.col(feature_name).is_nan().fill_null(False)
+            frame = frame.with_columns(
+                nw.when(is_missing).then(nw.col(fallback_column)).otherwise(nw.col(feature_name)).alias(feature_name)
+            ).drop(fallback_column)
 
-            if mask is not None:
-                df.loc[mask, feature_name] = df.loc[mask, feature_name].combine_first(fallback_values)
-            else:
-                df[feature_name] = df[feature_name].combine_first(fallback_values)
-
-            filled_count = int(original.isna().sum() - df[feature_name].isna().sum())
-            if filled_count > 0:
-                logger.info("lag fallback applied", extra={"feature": feature_name, "filled_cells": filled_count})
-
-        return df
+        native_data = to_native_timeseries(data.data, frame, index_column)
+        return data.copy_with(data=native_data, is_sorted=False)
 
     def _lag_feature(self, lag: timedelta) -> str:
         return f"{self.target_column}_lag_{timedelta_to_isoformat(lag)}"

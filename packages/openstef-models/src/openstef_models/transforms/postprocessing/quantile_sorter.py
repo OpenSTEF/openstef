@@ -11,10 +11,11 @@ occur when quantiles are predicted independently.
 
 from typing import override
 
+import narwhals as nw
 import numpy as np
-import pandas as pd
 
 from openstef_core.datasets import ForecastDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
 from openstef_core.mixins import Transform
 
 
@@ -65,10 +66,16 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
         quantile_columns = [quantile.format() for quantile in sorted(data.quantiles)]
 
         # Sort the finite values without moving missing quantiles to other probability levels.
-        predictions = data.data.copy(deep=False)
-        quantile_data = predictions[quantile_columns]
-        values = quantile_data.to_numpy()
-        valid = np.isfinite(quantile_data.to_numpy(dtype=float, na_value=np.nan))
+        frame = into_narwhals(data.data)
+        quantile_data = collect_if_lazy(frame.select(quantile_columns))
+        values = np.asarray(
+            [
+                [float(value) if value is not None else np.nan for value in quantile_data.get_column(column).to_list()]
+                for column in quantile_columns
+            ],
+            dtype=np.float64,
+        ).T
+        valid = np.isfinite(values)
         if valid.all():
             sorted_values = np.sort(values, axis=1)
         else:
@@ -79,12 +86,11 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
             sorted_values = values.copy()
             sorted_values[valid] = packed_values[packed_valid]
 
-        predictions[quantile_columns] = pd.DataFrame(
-            data=sorted_values,
-            index=data.index,
-            columns=quantile_columns,
-        )
-
+        sorted_columns = [
+            nw.new_series(column, sorted_values[:, index].tolist(), backend=frame.implementation)
+            for index, column in enumerate(quantile_columns)
+        ]
+        predictions = to_native(frame.with_columns(sorted_columns))
         return data._copy_with_data(data=predictions)  # noqa: SLF001 - safe - invariant is preserved
 
 

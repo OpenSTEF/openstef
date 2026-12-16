@@ -7,6 +7,7 @@
 from datetime import date, timedelta
 
 import pandas as pd
+import polars as pl
 import pytest
 from pydantic_extra_types.country import CountryAlpha2
 
@@ -188,3 +189,30 @@ def test_holiday_feature_adder_no_is_sunday_for_sweden():
     # Assert
     assert "is_sunday" not in result.data.columns
     assert "is_holiday" in result.data.columns
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_holiday_features_preserve_polars_backend_and_match_pandas(lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-12-24", periods=5, freq="D")
+    dataset = TimeSeriesDataset(
+        pd.DataFrame({"load": [100.0, 110.0, 120.0, 130.0, 140.0]}, index=timestamps),
+        timedelta(days=1),
+    )
+    expected = HolidayFeatureAdder(country_code=CountryAlpha2("NL")).transform(dataset).data
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "load": [100.0, 110.0, 120.0, 130.0, 140.0]}
+    )
+    data = native_data.lazy() if lazy else native_data
+
+    # Act
+    result = HolidayFeatureAdder(country_code=CountryAlpha2("NL")).transform(
+        TimeSeriesDataset(data, timedelta(days=1))
+    )
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    assert set(result_data.columns) - {"timestamp"} == set(expected.columns)
+    for column in expected.columns:
+        assert result_data.get_column(column).to_list() == expected[column].tolist()

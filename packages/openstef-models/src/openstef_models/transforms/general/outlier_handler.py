@@ -11,12 +11,12 @@ learned bounds or replacing them with NaN.
 
 from typing import Literal, override
 
-import numpy as np
-import pandas as pd
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -103,10 +103,10 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
         description="Number of standard deviations to use when mode='standard'.",
     )
 
-    _feature_mins: pd.Series = PrivateAttr(default_factory=pd.Series)
-    _feature_maxs: pd.Series = PrivateAttr(default_factory=pd.Series)
-    _feature_means: pd.Series = PrivateAttr(default_factory=pd.Series)
-    _feature_stds: pd.Series = PrivateAttr(default_factory=pd.Series)
+    _feature_mins: dict[str, float] = PrivateAttr(default_factory=dict)
+    _feature_maxs: dict[str, float] = PrivateAttr(default_factory=dict)
+    _feature_means: dict[str, float] = PrivateAttr(default_factory=dict)
+    _feature_stds: dict[str, float] = PrivateAttr(default_factory=dict)
     _is_fitted: bool = PrivateAttr(default=False)
 
     @property
@@ -117,26 +117,54 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        selected_data = data.data.reindex(features, axis=1)
+        frame = into_narwhals(data.data)
+        expressions: list[nw.Expr] = []
+        for index, feature in enumerate(features):
+            values = nw.col(feature).filter(~nw.col(feature).is_nan().fill_null(False))
+            if self.mode == "minmax":
+                expressions.extend(
+                    [values.min().alias(f"stat_{index}_min"), values.max().alias(f"stat_{index}_max")]
+                )
+            else:
+                expressions.extend(
+                    [values.mean().alias(f"stat_{index}_mean"), values.std(ddof=1).alias(f"stat_{index}_std")]
+                )
 
-        if self.mode == "minmax":
-            self._feature_mins = selected_data.min()
-            self._feature_maxs = selected_data.max()
-        else:  # mode == "standard"
-            self._feature_means = selected_data.mean()
-            self._feature_stds = selected_data.std()
+        stats = collect_if_lazy(frame.select(expressions)) if expressions else None
+        if stats is not None:
+            for index, feature in enumerate(features):
+                if self.mode == "minmax":
+                    minimum, maximum = (
+                        stats.get_column(f"stat_{index}_{suffix}").to_list()[0] for suffix in ("min", "max")
+                    )
+                    self._feature_mins[feature] = float(minimum) if minimum is not None else float("nan")
+                    self._feature_maxs[feature] = float(maximum) if maximum is not None else float("nan")
+                else:
+                    mean, standard_deviation = (
+                        stats.get_column(f"stat_{index}_{suffix}").to_list()[0] for suffix in ("mean", "std")
+                    )
+                    self._feature_means[feature] = float(mean) if mean is not None else float("nan")
+                    self._feature_stds[feature] = (
+                        float(standard_deviation) if standard_deviation is not None else float("nan")
+                    )
 
         self._is_fitted = True
 
-    def _get_bounds(self, features: list[str]) -> tuple[pd.Series, pd.Series]:
+    def _get_bounds(self, features: list[str]) -> tuple[dict[str, float], dict[str, float]]:
         if self.mode == "minmax":
-            lower_bound = self._feature_mins.reindex(features)
-            upper_bound = self._feature_maxs.reindex(features)
+            lower_bound = {feature: self._feature_mins.get(feature, float("nan")) for feature in features}
+            upper_bound = {feature: self._feature_maxs.get(feature, float("nan")) for feature in features}
         else:  # mode == "standard"
-            mean_aligned = self._feature_means.reindex(features)
-            std_aligned = self._feature_stds.reindex(features)
-            lower_bound = mean_aligned - self.n_std * std_aligned
-            upper_bound = mean_aligned + self.n_std * std_aligned
+            lower_bound = {
+                feature: self._feature_means.get(feature, float("nan"))
+                - self.n_std * self._feature_stds.get(feature, float("nan"))
+                for feature in features
+            }
+            upper_bound = {
+                feature: self._feature_means.get(feature, float("nan"))
+                + self.n_std * self._feature_stds.get(feature, float("nan"))
+                for feature in features
+            }
 
         return lower_bound, upper_bound
 
@@ -146,32 +174,37 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
             raise NotFittedError(self.__class__.__name__)
 
         features = self.selection.resolve(data.feature_names)
-        transformed_data = data.data.copy(deep=False)
         lower_bound, upper_bound = self._get_bounds(features)
+        frame = into_narwhals(data.data)
+        expressions: list[nw.Expr] = []
+        outlier_expressions: dict[str, nw.Expr] = {}
 
-        if self.outlier_action == "clip":
-            transformed_data[features] = data.data[features].clip(
-                lower=lower_bound,
-                upper=upper_bound,
-                axis=1,
+        for feature in features:
+            column = nw.col(feature)
+            is_outlier = ((column < lower_bound[feature]) | (column > upper_bound[feature])).fill_null(False)
+            is_outlier = is_outlier & ~column.is_nan().fill_null(False)
+            if self.outlier_action == "clip":
+                expressions.append(column.clip(lower_bound[feature], upper_bound[feature]).alias(feature))
+            else:
+                expressions.append(nw.when(is_outlier).then(None).otherwise(column).alias(feature))
+                outlier_expressions[feature] = is_outlier
+
+        if outlier_expressions:
+            mask_summaries = collect_if_lazy(
+                frame.select(
+                    *(
+                        expression.any().alias(f"has_outlier_{index}")
+                        for index, expression in enumerate(outlier_expressions.values())
+                    )
+                )
             )
-        else:  # outlier_action == "nan"
-            feature_data = data.data[features].copy()
+            for index, (feature, expression) in enumerate(outlier_expressions.items()):
+                if mask_summaries.get_column(f"has_outlier_{index}").to_list()[0]:
+                    expressions.append(expression.alias(f"{OUTLIER_NAN_MASK_PREFIX}{feature}__"))
 
-            below_lower = feature_data < np.asarray(lower_bound)
-            above_upper = feature_data > np.asarray(upper_bound)
-            out_of_range_mask = below_lower | above_upper
+        transformed_data = to_native(frame.with_columns(expressions)) if expressions else data.data
 
-            transformed_data[features] = feature_data.where(~out_of_range_mask)
-
-            # Add sentinel columns so downstream transforms can identify which
-            # NaN values were introduced by outlier handling.
-            for col in features:
-                col_mask = out_of_range_mask[col]
-                if col_mask.any():
-                    transformed_data[f"{OUTLIER_NAN_MASK_PREFIX}{col}__"] = col_mask
-
-        return TimeSeriesDataset(data=transformed_data, sample_interval=data.sample_interval)
+        return data.copy_with(data=transformed_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

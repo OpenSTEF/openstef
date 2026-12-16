@@ -1012,9 +1012,11 @@ except MissingColumnsError as e:
 # %%
 from typing import override
 
+import narwhals as nw
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
+from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 
@@ -1039,9 +1041,13 @@ class RateOfChangeAdder(BaseConfig, TimeSeriesTransform):
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
-        df = data.data.copy()
-        df[f"{self.feature}_roc"] = df[self.feature].diff(self.window)
-        return TimeSeriesDataset(data=df, sample_interval=data.sample_interval)
+        frame, index_column = into_narwhals_timeseries(data.data)
+        rate_of_change = (
+            nw.col(self.feature) - nw.col(self.feature).shift(self.window).over(order_by=index_column)
+        )
+        transformed = frame.with_columns(rate_of_change.alias(f"{self.feature}_roc"))
+        native_data = to_native_timeseries(data.data, transformed, index_column)
+        return data.copy_with(data=native_data, is_sorted=True)
 
 
 roc = RateOfChangeAdder(feature="load", window=4)

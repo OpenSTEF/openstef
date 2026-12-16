@@ -5,12 +5,20 @@
 from datetime import datetime, timedelta
 from typing import cast
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_models.transforms.energy_domain.wind_power_feature_adder import WindPowerFeatureAdder
+
+
+def _evaluate_expression(expression: nw.Expr, wind_speed: pd.Series) -> pd.Series:
+    frame = nw.from_native(pd.DataFrame({"wind_speed": wind_speed}), eager_only=False)
+    result = frame.select(expression.alias("result")).to_native()
+    return cast(pd.Series, result["result"])
 
 
 @pytest.mark.parametrize(
@@ -31,7 +39,7 @@ def test_calculate_wind_speed_at_hub_height(
     wind_speed_series = pd.Series([wind_speed], index=[datetime.fromisoformat("2025-01-01T00:00:00")])
 
     # Act
-    result = transform._calculate_wind_speed_at_hub_height(wind_speed_series)
+    result = _evaluate_expression(transform._calculate_wind_speed_at_hub_height(nw.col("wind_speed")), wind_speed_series)
 
     # Assert
     assert abs(result.iloc[0] - expected) < 1e-3
@@ -60,7 +68,7 @@ def test_calculate_wind_power(
     wind_speed_series = pd.Series([wind_speed_hub], index=[datetime.fromisoformat("2025-01-01T00:00:00")])
 
     # Act
-    result = transform._calculate_wind_power(wind_speed_series)
+    result = _evaluate_expression(transform._calculate_wind_power(nw.col("wind_speed")), wind_speed_series)
 
     # Assert
     assert abs(result.iloc[0] - expected) < 1e-2
@@ -73,15 +81,15 @@ def test_calculate_wind_power_with_object_dtype_values() -> None:
     # Arrange
     transform = WindPowerFeatureAdder()
     index = pd.date_range("2025-01-01", periods=4, freq="h")
-    wind_speed_series = pd.Series([0.0, 8.07, pd.NA, 20.0], index=index, dtype=object)
+    wind_speed_series = pd.Series([0.0, 8.07, pd.NA, 20.0], index=index, dtype="Float64")
 
     # Act
-    result = transform._calculate_wind_power(wind_speed_series)
+    result = _evaluate_expression(transform._calculate_wind_power(nw.col("wind_speed")), wind_speed_series)
 
     # Assert
     assert result.iloc[0] == pytest.approx(1 / (1 + np.exp(0.664 * 8.07)))
     assert result.iloc[1] == pytest.approx(0.5)
-    assert np.isnan(result.iloc[2])
+    assert pd.isna(result.iloc[2])
     assert result.iloc[3] == pytest.approx(1 / (1 + np.exp(-0.664 * (20.0 - 8.07))))
 
 
@@ -118,7 +126,7 @@ def test_wind_power_sigmoid_properties() -> None:
     wind_speed_series = pd.Series(wind_speeds, index=index)
 
     # Act
-    wind_power = transform._calculate_wind_power(wind_speed_series)
+    wind_power = _evaluate_expression(transform._calculate_wind_power(nw.col("wind_speed")), wind_speed_series)
 
     # Assert
     # Power should be monotonically increasing
@@ -133,3 +141,26 @@ def test_wind_power_sigmoid_properties() -> None:
     # Power at slope center should be approximately half of rated power
     center_idx = np.argmin(np.abs(wind_speeds - transform.slope_center))
     assert abs(wind_power.iloc[center_idx] - transform.rated_power / 2) < 0.1
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_wind_power_features_preserve_polars_backend_and_match_pandas(lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="h")
+    pandas_dataset = TimeSeriesDataset(
+        pd.DataFrame({"windspeed": [0.0, 5.0, 10.0, 20.0], "load": [1.0, 2.0, 3.0, 4.0]}, index=timestamps),
+        timedelta(hours=1),
+    )
+    expected = WindPowerFeatureAdder().transform(pandas_dataset).data["wind_power"].to_numpy()
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "windspeed": [0.0, 5.0, 10.0, 20.0], "load": [1.0, 2.0, 3.0, 4.0]}
+    )
+    data = native_data.lazy() if lazy else native_data
+
+    # Act
+    result = WindPowerFeatureAdder().transform(TimeSeriesDataset(data, timedelta(hours=1)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    np.testing.assert_allclose(result_data.get_column("wind_power").to_numpy(), expected)

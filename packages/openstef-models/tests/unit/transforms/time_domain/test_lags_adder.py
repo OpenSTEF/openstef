@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
@@ -592,3 +593,52 @@ def test_add_lags_for_multiple_horizons():
                 expected_values,
                 equal_nan=True,
             )
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_lags_adder_preserves_polars_backend_and_timestamp_alignment(lazy: bool):
+    # Arrange
+    index = pd.DatetimeIndex(["2025-01-01", "2025-01-03", "2025-01-04"])
+    values = [10.0, 20.0, 30.0]
+    pandas_dataset = create_timeseries_dataset(index=index, load=values, sample_interval=timedelta(days=1))
+    adder = LagsAdder(
+        history_available=timedelta(days=5),
+        horizons=[LeadTime(value=timedelta(days=1))],
+        add_trivial_lags=False,
+        custom_lags=[timedelta(days=1)],
+    )
+    expected = adder.transform(pandas_dataset).data["load_lag_P1D"].to_numpy()
+    native_data = pl.DataFrame({"timestamp": index.to_list(), "load": values})
+    data = native_data.lazy() if lazy else native_data
+
+    # Act
+    result = adder.transform(TimeSeriesDataset(data, timedelta(days=1)))
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    np.testing.assert_allclose(result_data.get_column("load_lag_P1D").to_numpy(), expected, equal_nan=True)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_lags_adder_polars_fallback_fills_nan(lazy: bool):
+    # Arrange
+    index = pd.date_range("2025-01-01", periods=21, freq="D")
+    values = [float(value) for value in range(1, 22)]
+    values[13] = np.nan
+    native_data = pl.DataFrame({"timestamp": index.to_list(), "load": values})
+    data = native_data.lazy() if lazy else native_data
+    adder = LagsAdder(
+        history_available=timedelta(days=14),
+        horizons=[LeadTime(value=timedelta(days=7))],
+        add_trivial_lags=False,
+        custom_lags=[timedelta(days=7)],
+        lag_fallback_offset=timedelta(days=7),
+    )
+
+    # Act
+    result = adder.transform(TimeSeriesDataset(data, timedelta(days=1)))
+
+    # Assert
+    result_data = result.data.collect() if lazy else result.data
+    assert result_data.get_column("load_lag_P7D").to_list()[20] == pytest.approx(7.0)

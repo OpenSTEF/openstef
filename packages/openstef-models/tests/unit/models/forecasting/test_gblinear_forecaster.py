@@ -5,6 +5,7 @@
 from datetime import timedelta
 
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import ForecastInputDataset
@@ -173,3 +174,40 @@ def test_gblinear_forecaster_predict_contributions(
 
     # Contributions (features + bias) should sum to approximately the prediction value
     assert not result.data.isna().any().any(), "Contributions should not contain NaN values"
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_gblinear_forecaster_preserves_polars_backend(
+    sample_forecast_input_dataset: ForecastInputDataset,
+    lazy: bool,
+):
+    # Arrange
+    pandas_data = sample_forecast_input_dataset.data
+    expected_forecast_count = int((pandas_data.index >= sample_forecast_input_dataset.forecast_start).sum())
+    native_data = pl.DataFrame(
+        {"timestamp": sample_forecast_input_dataset.index.to_list(), **{column: pandas_data[column].to_list() for column in pandas_data.columns}}
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = ForecastInputDataset(
+        data=data,
+        sample_interval=sample_forecast_input_dataset.sample_interval,
+        target_column=sample_forecast_input_dataset.target_column,
+        sample_weight_column=sample_forecast_input_dataset.sample_weight_column,
+        forecast_start=sample_forecast_input_dataset.forecast_start,
+    )
+    forecaster = GBLinearForecaster(
+        horizons=[LeadTime(timedelta(days=1))],
+        quantiles=[Q(0.1), Q(0.5), Q(0.9)],
+        hyperparams=GBLinearHyperParams(n_steps=10, early_stopping_rounds=None),
+        verbosity=0,
+    )
+
+    # Act
+    forecaster.fit(dataset)
+    result = forecaster.predict(dataset)
+
+    # Assert
+    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = result.data.collect() if lazy else result.data
+    assert result_data.height == expected_forecast_count
+    assert result_data.get_column("quantile_P50").null_count() == 0
