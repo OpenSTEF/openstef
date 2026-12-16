@@ -55,11 +55,11 @@ class DatetimeFeaturesAdder(BaseConfig, TimeSeriesTransform):
         >>> dataset = TimeSeriesDataset(data, timedelta(days=1))
         >>> transform = DatetimeFeaturesAdder()
         >>> transformed_dataset = transform.transform(dataset)
-        >>> sorted(transformed_dataset.data.columns.tolist())
+        >>> sorted(transformed_dataset.data.columns)
         ['is_sunday', 'is_week_day', 'is_weekend_day', 'load', 'month_of_year', 'quarter_of_year']
-        >>> transformed_dataset.data["is_week_day"].tolist()
+        >>> transformed_dataset.data["is_week_day"].to_list()
         [1, 1, 1]
-        >>> transformed_dataset.data["month_of_year"].tolist()
+        >>> transformed_dataset.data["month_of_year"].to_list()
         [1, 1, 1]
     """
 

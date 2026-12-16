@@ -63,7 +63,8 @@ def _contains_missing_values(data: DataFrameType, columns: list[str]) -> bool:
         return False
     frame = into_narwhals(data)
     missing_columns = [
-        (nw.col(column).is_null() | nw.col(column).is_nan().fill_null(False)).any().alias(column) for column in columns
+        (nw.col(column).is_null() | nw.col(column).is_nan().fill_null(value=False)).any().alias(column)
+        for column in columns
     ]
     summary = collect_if_lazy(frame.select(missing_columns))
     return any(bool(summary.get_column(column).to_list()[0]) for column in columns)
@@ -350,7 +351,7 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             forecast_index,
             self.quantiles,
             data.sample_interval,
-            data_template=data.data,
+            data_template=data,
             forecast_start=forecast_start,
             target_column=data.target_column,
         )

@@ -4,11 +4,12 @@
 
 """Tests for TimeSeriesDataset parquet serialization."""
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import cast
 from zoneinfo import ZoneInfo
 
+import narwhals as nw
 import pandas as pd
 import polars as pl
 import pytest
@@ -325,7 +326,7 @@ def test_timeseries_dataset_sorts_polars_data_and_preserves_backend(lazy: bool):
     # Arrange
     polars_data = pl.DataFrame(
         {
-            "timestamp": [datetime(2025, 1, 1, 2), datetime(2025, 1, 1, 1)],
+            "timestamp": [datetime(2025, 1, 1, 2, tzinfo=UTC), datetime(2025, 1, 1, 1, tzinfo=UTC)],
             "load": [2.0, 1.0],
         }
     )
@@ -335,9 +336,14 @@ def test_timeseries_dataset_sorts_polars_data_and_preserves_backend(lazy: bool):
     dataset = TimeSeriesDataset(data, sample_interval=timedelta(hours=1))
 
     # Assert
-    assert isinstance(dataset.data, pl.LazyFrame if lazy else pl.DataFrame)
-    sorted_data = dataset.data.collect() if lazy else dataset.data
-    assert sorted_data.get_column("timestamp").to_list() == [datetime(2025, 1, 1, 1), datetime(2025, 1, 1, 2)]
+    assert isinstance(dataset.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_data = dataset.to_native()
+    assert isinstance(native_data, pl.LazyFrame if lazy else pl.DataFrame)
+    sorted_data = native_data.collect() if lazy else native_data
+    assert sorted_data.get_column("timestamp").to_list() == [
+        datetime(2025, 1, 1, 1, tzinfo=UTC),
+        datetime(2025, 1, 1, 2, tzinfo=UTC),
+    ]
     assert dataset.feature_names == ["load"]
 
 
@@ -346,7 +352,11 @@ def test_timeseries_dataset_filters_polars_without_eager_collection(lazy: bool):
     # Arrange
     polars_data = pl.DataFrame(
         {
-            "timestamp": [datetime(2025, 1, 1, 1), datetime(2025, 1, 1, 2), datetime(2025, 1, 1, 3)],
+            "timestamp": [
+                datetime(2025, 1, 1, 1, tzinfo=UTC),
+                datetime(2025, 1, 1, 2, tzinfo=UTC),
+                datetime(2025, 1, 1, 3, tzinfo=UTC),
+            ],
             "load": [1.0, 2.0, 3.0],
         }
     )
@@ -355,20 +365,24 @@ def test_timeseries_dataset_filters_polars_without_eager_collection(lazy: bool):
 
     # Act
     filtered = dataset.filter_by_range(
-        start=datetime(2025, 1, 1, 2),
-        end=datetime(2025, 1, 1, 4),
+        start=datetime(2025, 1, 1, 2, tzinfo=UTC),
+        end=datetime(2025, 1, 1, 4, tzinfo=UTC),
     )
 
     # Assert
-    assert isinstance(filtered.data, pl.LazyFrame if lazy else pl.DataFrame)
-    filtered_data = filtered.data.collect() if lazy else filtered.data
+    assert isinstance(filtered.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_data = filtered.to_native()
+    assert isinstance(native_data, pl.LazyFrame if lazy else pl.DataFrame)
+    filtered_data = native_data.collect() if lazy else native_data
     assert filtered_data.get_column("load").to_list() == [2.0, 3.0]
 
 
 @pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
 def test_hstack_columns_preserves_polars_backend(lazy: bool):
     # Arrange
-    data = pl.DataFrame({"timestamp": [datetime(2025, 1, 1), datetime(2025, 1, 2)], "load": [1.0, 2.0]})
+    data = pl.DataFrame(
+        {"timestamp": [datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, tzinfo=UTC)], "load": [1.0, 2.0]}
+    )
     if lazy:
         data = data.lazy()
 
@@ -409,7 +423,7 @@ def test_parquet_roundtrip(tmp_path: Path):
 
     # Assert - data preserved
     pd.testing.assert_frame_equal(
-        loaded.data.sort_index(),
-        original.data.sort_index(),
+        loaded.to_native(collect=True).sort_index(),
+        original.to_native(collect=True).sort_index(),
         check_freq=False,
     )

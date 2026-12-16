@@ -45,7 +45,7 @@ class DaylightFeatureAdder(BaseConfig, TimeSeriesTransform):
         >>> dataset = TimeSeriesDataset(data, timedelta(hours=1))
         >>> transform = DaylightFeatureAdder(coordinate=(52.0, 5.0))
         >>> transformed_dataset = transform.transform(dataset)
-        >>> 'daylight_continuous' in transformed_dataset.data.columns
+        >>> "daylight_continuous" in transformed_dataset.data.columns
         True
     """
 

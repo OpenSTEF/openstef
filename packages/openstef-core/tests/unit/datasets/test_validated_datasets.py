@@ -6,6 +6,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -119,7 +120,7 @@ def test_input_data__start_filters_rows(basic_input_dataset: ForecastInputDatase
     result = basic_input_dataset.input_data(start=start)
 
     # Assert
-    assert result.index.min() >= pd.Timestamp(start)
+    assert min(result.get_column("timestamp").to_list()) >= pd.Timestamp(start)
     assert len(result) == 3
 
 
@@ -159,8 +160,10 @@ def test_forecast_input_dataset_preserves_polars_and_explicit_metadata(lazy: boo
 
     # Assert
     assert dataset.forecast_start == forecast_start
-    assert isinstance(inputs, pl.LazyFrame if lazy else pl.DataFrame)
-    input_data = inputs.collect() if lazy else inputs
+    assert isinstance(inputs, nw.LazyFrame if lazy else nw.DataFrame)
+    native_inputs = inputs.to_native()
+    assert isinstance(native_inputs, pl.LazyFrame if lazy else pl.DataFrame)
+    input_data = native_inputs.collect() if lazy else native_inputs
     assert input_data.get_column("temperature").to_list() == [11.0, 12.0]
     assert dataset.sample_weight_series.to_list() == [1.0, 0.5, 1.0]
 
@@ -328,9 +331,11 @@ def test_forecast_dataset_preserves_polars_backend_and_metadata(lazy: bool):
     )
 
     # Assert
-    assert isinstance(dataset.data, pl.LazyFrame if lazy else pl.DataFrame)
+    assert isinstance(dataset.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_data = dataset.to_native()
+    assert isinstance(native_data, pl.LazyFrame if lazy else pl.DataFrame)
     assert dataset.forecast_start == timestamps[1]
-    forecast_data = dataset.data.collect() if lazy else dataset.data
+    forecast_data = native_data.collect() if lazy else native_data
     assert forecast_data.get_column("quantile_P50").to_list() == [100.0, 105.0]
 
 

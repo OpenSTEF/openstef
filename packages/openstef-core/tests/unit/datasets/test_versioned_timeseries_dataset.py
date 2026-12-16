@@ -4,11 +4,13 @@
 
 """Tests for VersionedTimeSeriesDataset parquet serialization."""
 
-from datetime import time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset, VersionedTimeSeriesDataset, validate_horizons_present
@@ -164,8 +166,8 @@ def test_filter_by_range(versioned_dataset: VersionedTimeSeriesDataset):
     filtered = versioned_dataset.filter_by_range(start=start, end=end)
 
     # Assert - keeps 10:00-12:00 window, retaining both versions per timestamp in lead-time order
-    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].values, [100, 150, 200, 250, 275, 300])
-    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].values, [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
+    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].to_list(), [100, 150, 200, 250, 275, 300])
+    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
 
 
 def test_filter_by_available_before(versioned_dataset: VersionedTimeSeriesDataset):
@@ -177,8 +179,8 @@ def test_filter_by_available_before(versioned_dataset: VersionedTimeSeriesDatase
     filtered = versioned_dataset.filter_by_available_before(cutoff)
 
     # Assert - drops forecasts arriving after 12:30 (feature_a value 275 and later)
-    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].values, [100, 150, 200, 250, 300])
-    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].values, [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
+    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].to_list(), [100, 150, 200, 250, 300])
+    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
 
 
 def test_filter_by_available_at(versioned_dataset: VersionedTimeSeriesDataset):
@@ -190,8 +192,8 @@ def test_filter_by_available_at(versioned_dataset: VersionedTimeSeriesDataset):
     filtered = versioned_dataset.filter_by_available_at(available_at)
 
     # Assert - keeps forecasts available before 13:00 while retaining both versions per timestamp
-    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].values, [100, 150, 200, 250, 275, 300])
-    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].values, [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
+    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].to_list(), [100, 150, 200, 250, 275, 300])
+    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
 
 
 def test_filter_by_lead_time(versioned_dataset: VersionedTimeSeriesDataset):
@@ -202,8 +204,8 @@ def test_filter_by_lead_time(versioned_dataset: VersionedTimeSeriesDataset):
     # Assert - keeps only data with lead_time >= -10 minutes (available at or before 10 minutes after timestamp)
     # Part A: row 1 (10:00/10:05, lead=-5min) and row 5 (12:00/12:10, lead=-10min) → values 150, 300
     # Part B: row 5 (12:00/12:08, lead=-8min) and row 6 (13:00/13:10, lead=-10min) → values 3.8, 4.2
-    assert filtered.data_parts[0].data["feature_a"].tolist() == [150, 300]
-    assert filtered.data_parts[1].data["feature_b"].tolist() == [3.8, 4.2]
+    assert filtered.data_parts[0].data["feature_a"].to_list() == [150, 300]
+    assert filtered.data_parts[1].data["feature_b"].to_list() == [3.8, 4.2]
 
 
 def test_select_version(versioned_dataset: VersionedTimeSeriesDataset):
@@ -212,11 +214,53 @@ def test_select_version(versioned_dataset: VersionedTimeSeriesDataset):
     selected = versioned_dataset.select_version()
 
     # Assert - older forecasts (100, 200, 275 for feature_a) are dropped in favor of fresher updates
-    pd.testing.assert_index_equal(selected.data.index, versioned_dataset.index)
+    native_selected = selected.to_native(collect=True)
+    pd.testing.assert_index_equal(native_selected.index, versioned_dataset.index)
     assert sorted(selected.feature_names) == ["feature_a", "feature_b"]
-    np.testing.assert_array_equal(selected.data["feature_a"].values, [100, 200, 275, 330, 360])
-    np.testing.assert_array_equal(selected.data["feature_b"].values, [1.0, 2.0, 3.2, 4.2, 4.8])
+    np.testing.assert_array_equal(native_selected["feature_a"].values, [100, 200, 275, 330, 360])
+    np.testing.assert_array_equal(native_selected["feature_b"].values, [1.0, 2.0, 3.2, 4.2, 4.8])
     assert not selected.is_versioned
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_select_version_preserves_polars_backend_and_laziness(lazy: bool):
+    timestamps = [datetime(2025, 1, 1, hour, tzinfo=UTC) for hour in range(2)]
+    versioned_timestamps = [timestamp for timestamp in timestamps for _ in range(2)]
+    available_at = [timestamp + timedelta(minutes=minutes) for timestamp in timestamps for minutes in (5, 10)]
+    part_a = pl.DataFrame(
+        {
+            "timestamp": versioned_timestamps,
+            "available_at": available_at,
+            "feature_a": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    part_b = pl.DataFrame(
+        {
+            "timestamp": versioned_timestamps,
+            "available_at": available_at,
+            "feature_b": [5.0, 6.0, 7.0, 8.0],
+        }
+    )
+    if lazy:
+        part_a = part_a.lazy()
+        part_b = part_b.lazy()
+
+    versioned = VersionedTimeSeriesDataset(
+        [
+            TimeSeriesDataset(part_a, sample_interval=timedelta(hours=1)),
+            TimeSeriesDataset(part_b, sample_interval=timedelta(hours=1)),
+        ]
+    )
+
+    selected = versioned.select_version()
+
+    assert isinstance(selected.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_data = selected.to_native()
+    assert isinstance(native_data, pl.LazyFrame if lazy else pl.DataFrame)
+    materialized = native_data.collect() if lazy else native_data
+    assert materialized.columns.count("timestamp") == 1
+    assert materialized.get_column("feature_a").to_list() == [2.0, 4.0]
+    assert materialized.get_column("feature_b").to_list() == [6.0, 8.0]
 
 
 def test_to_horizons_returns_expected_labels_when_splitting_versions():
@@ -268,8 +312,9 @@ def test_to_horizons_returns_expected_labels_when_splitting_versions():
     assert isinstance(horizon_dataset, TimeSeriesDataset)
     assert horizon_dataset.sample_interval == sample_interval
     assert horizon_dataset.is_versioned
-    assert len(horizon_dataset.data) == len(horizons) * 4
-    assert set(horizon_dataset.data["horizon"].unique()) == {h.value for h in horizons}
+    horizon_data = horizon_dataset.to_native(collect=True)
+    assert len(horizon_data) == len(horizons) * 4
+    assert set(horizon_data["horizon"].unique()) == {h.value for h in horizons}
 
     expected_labels = {
         horizons[0]: "short",
@@ -278,8 +323,8 @@ def test_to_horizons_returns_expected_labels_when_splitting_versions():
     }
     for horizon, label in expected_labels.items():
         # Assert - only matching horizon rows remain after filtering and version selection
-        horizon_mask = horizon_dataset.data["horizon"] == horizon.value
-        values = horizon_dataset.data.loc[horizon_mask, "feature"].tolist()
+        horizon_mask = horizon_data["horizon"] == horizon.value
+        values = horizon_data.loc[horizon_mask, "feature"].tolist()
         assert values == [f"{label}_h{i}" for i in range(1, 5)]
 
 
@@ -304,13 +349,14 @@ def test_filter_by_available_before_realistic_energy_forecasting_scenario():
     available_at_noon = dataset.filter_by_available_before(available_before_noon).select_version()
 
     # Assert - full horizon preserved while later forecasts remain NaN
-    assert len(available_at_noon.data) == 6
-    assert available_at_noon.data["forecast"].iloc[:3].notna().all()
-    assert available_at_noon.data["forecast"].iloc[3:].isna().all()
+    available_data = available_at_noon.to_native(collect=True)
+    assert len(available_data) == 6
+    assert available_data["forecast"].iloc[:3].notna().all()
+    assert available_data["forecast"].iloc[3:].isna().all()
 
     # Assert - first two actuals are available (delivered by 11:00 and 12:00), later ones still pending
-    assert available_at_noon.data["actual"].iloc[:2].notna().all()
-    assert available_at_noon.data["actual"].iloc[2:].isna().all()
+    assert available_data["actual"].iloc[:2].notna().all()
+    assert available_data["actual"].iloc[2:].isna().all()
 
 
 def test_parquet_roundtrip(tmp_path: Path):
@@ -355,8 +401,8 @@ def test_parquet_roundtrip(tmp_path: Path):
         assert loaded_part.feature_names == orig_part.feature_names
         assert loaded_part.sample_interval == orig_part.sample_interval
         pd.testing.assert_frame_equal(
-            loaded_part.data,
-            orig_part.data,
+            loaded_part.to_native(collect=True),
+            orig_part.to_native(collect=True),
             check_freq=False,
         )
 

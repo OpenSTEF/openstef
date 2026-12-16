@@ -10,9 +10,11 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Literal, Self, assert_never, cast, override
 
+import narwhals as nw
 import pandas as pd
 from pydantic import FilePath
 
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.datasets.mixins import DatasetMixin, TimeSeriesMixin
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.datasets.validation import validate_disjoint_columns, validate_same_sample_intervals
@@ -22,6 +24,20 @@ from openstef_core.utils import timedelta_from_isoformat
 from openstef_core.utils.pandas import combine_timeseries_indexes, unsafe_sorted_range_slice_idxs
 
 type ConcatMode = Literal["left", "outer", "inner"]
+
+
+def _frame_like(frame: nw.DataFrame | nw.LazyFrame, like: nw.DataFrame | nw.LazyFrame) -> nw.DataFrame | nw.LazyFrame:
+    if frame.implementation != like.implementation:
+        materialized = collect_if_lazy(frame)
+        frame = nw.from_dict(
+            {column: materialized.get_column(column).to_list() for column in materialized.columns},
+            backend=like.implementation,
+        )
+    if isinstance(like, nw.LazyFrame) and isinstance(frame, nw.DataFrame):
+        return frame.lazy()
+    if isinstance(like, nw.DataFrame) and isinstance(frame, nw.LazyFrame):
+        return frame.collect()
+    return frame
 
 
 class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
@@ -160,14 +176,24 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
     @override
     def select_version(self) -> TimeSeriesDataset:
         selected_parts = [part.select_version().data for part in self.data_parts]
-        combined_data = pd.concat(selected_parts, axis=1).reindex(self.index)
-        return TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval)
+        like = next((frame for frame in selected_parts if isinstance(frame, nw.LazyFrame)), selected_parts[0])
+        index_data = nw.from_dict({"timestamp": self.index.to_list()}, backend=like.implementation)
+        if isinstance(like, nw.LazyFrame):
+            index_data = index_data.lazy()
+
+        combined_data = index_data
+        for selected_part in selected_parts:
+            part_frame = _frame_like(selected_part, like)
+            combined_data = combined_data.join(part_frame, on="timestamp", how="left")
+        selected = TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval, is_sorted=True)
+        selected.timestamp_in_index = self.data_parts[0].timestamp_in_index
+        return selected
 
     @override
     def to_parquet(self, path: FilePath) -> None:
         parts_df = [part.to_pandas() for part in self.data_parts]
         parts_metadata = [{**part_df.attrs, "columns": part_df.columns.tolist()} for part_df in parts_df]
-        combined_data = pd.concat([part.data.assign(part_id=i) for i, part in enumerate(self.data_parts)], axis=0)
+        combined_data = pd.concat([part_df.assign(part_id=i) for i, part_df in enumerate(parts_df)], axis=0)
         combined_data.attrs["parts"] = json.dumps({"parts": parts_metadata})
         combined_data.to_parquet(path=path)
 
@@ -253,7 +279,12 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             assert_never(mode)
 
         return cls(
-            data_parts=[TimeSeriesDataset(data=part.data.loc[part.index.isin(index)]) for part in data_parts],
+            data_parts=[
+                part._copy_with_data(  # noqa: SLF001 - preserve dataset metadata while filtering its canonical frame.
+                    part.data.filter(nw.col(part.index_name).is_in(index.to_list()))
+                )
+                for part in data_parts
+            ],
             index=index,
         )
 
@@ -327,11 +358,15 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             TimeSeriesDataset with horizon column indicating forecast lead time.
         """
-        horizon_dfs = [
-            self.filter_by_lead_time(lead_time=horizon).select_version().data.assign(horizon=horizon.value)
+        horizon_frames = [
+            self.filter_by_lead_time(lead_time=horizon)
+            .select_version()
+            .data.with_columns(nw.lit(horizon.value).alias("horizon"))
             for horizon in horizons
         ]
-        return TimeSeriesDataset(
-            data=pd.concat(objs=horizon_dfs, axis=0),
-            sample_interval=self.sample_interval,
-        )
+        like = next((frame for frame in horizon_frames if isinstance(frame, nw.LazyFrame)), horizon_frames[0])
+        horizon_frames = [_frame_like(frame, like) for frame in horizon_frames]
+        combined_data = nw.concat(horizon_frames, how="vertical")
+        result = TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval)
+        result.timestamp_in_index = self.data_parts[0].timestamp_in_index
+        return result

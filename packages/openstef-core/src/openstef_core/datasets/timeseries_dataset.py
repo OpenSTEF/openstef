@@ -23,12 +23,14 @@ from pydantic import FilePath
 
 from openstef_core.datasets.dataframe import (
     DataFrameType,
+    FrameInputType,
     collect_if_lazy,
     frame_columns,
     into_narwhals,
     into_narwhals_timeseries,
-    to_native,
-    to_native_timeseries,
+)
+from openstef_core.datasets.dataframe import (
+    to_native as to_native_frame,
 )
 from openstef_core.datasets.mixins import DatasetMixin, TimeSeriesMixin
 from openstef_core.datasets.validation import (
@@ -38,9 +40,9 @@ from openstef_core.datasets.validation import (
 )
 from openstef_core.types import AvailableAt, LeadTime
 from openstef_core.utils import timedelta_from_isoformat, timedelta_to_isoformat
-from openstef_core.utils.pandas import unsafe_sorted_range_slice_idxs
 
 _logger = logging.getLogger(__name__)
+MINIMUM_FREQUENCY_SAMPLES = 2
 
 
 class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
@@ -103,7 +105,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
 
     index_name: ClassVar[str] = "timestamp"
 
-    data: DataFrameType
+    data: nw.DataFrame | nw.LazyFrame
     horizon_column: str
     available_at_column: str
 
@@ -112,10 +114,11 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
     _feature_names: list[str]
     _horizons: list[LeadTime] | None
     _internal_columns: set[str]
+    _timestamp_in_index: bool
 
     def __init__(
         self,
-        data: DataFrameType,
+        data: FrameInputType,
         sample_interval: timedelta = timedelta(minutes=15),
         *,
         horizon_column: str = "horizon",
@@ -132,7 +135,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         - Otherwise: regular time series
 
         Args:
-            data: DataFrame with DatetimeIndex containing the time series data.
+            data: Native pandas or Polars frame, or an existing canonical Narwhals frame.
             sample_interval: Fixed interval between consecutive data points.
             horizon_column: Name of the column storing forecast horizons.
             available_at_column: Name of the column storing availability times.
@@ -140,85 +143,26 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             check_frequency: Whether to check that the data frequency matches sample_interval.
 
         Raises:
-            TypeError: If data index is not a pandas DatetimeIndex or if versioning
+            TypeError: If a pandas input lacks a DatetimeIndex, a timestamp column is missing, or versioning
                 columns have incorrect types.
             ValueError: If data frequency does not match sample_interval.
         """
         self.horizon_column = horizon_column
         self.available_at_column = available_at_column
         self._sample_interval = sample_interval
-        if isinstance(data, pd.DataFrame):
-            if not isinstance(data.index, pd.DatetimeIndex):
-                raise TypeError("Data index must be a pandas DatetimeIndex.")
+        frame, self._timestamp_in_index = self._canonicalize(data)
+        self.data = frame
+        columns = frame_columns(frame)
+        self._internal_columns = {column for column in columns if column.startswith("__")}
+        self._internal_columns.add(self.index_name)
+        self._set_version_metadata(data, frame, columns)
+        self._feature_names = [column for column in columns if column not in self._internal_columns]
 
-            self.data = data
-            self._internal_columns = {col for col in data.columns if col.startswith("__")}
-            data.index.name = self.index_name
-
-            minimum_required_length = 2
-            if check_frequency and len(data) >= minimum_required_length and not self.frequency_matches(data.index):
+        if check_frequency:
+            index = self.index
+            if len(index) >= MINIMUM_FREQUENCY_SAMPLES and not self.frequency_matches(index):
                 msg = f"Data frequency does not match the sample_interval ({sample_interval})."
                 raise ValueError(msg)
-
-            if self.horizon_column in data.columns:
-                validate_timedelta_column(data[self.horizon_column])
-                self._version_column = self.horizon_column
-                self._internal_columns.add(self.horizon_column)
-                self._feature_names = [col for col in data.columns if col not in self._internal_columns]
-                self._horizons = list({LeadTime(value=td) for td in data[self.horizon_column].unique()})
-            elif self.available_at_column in data.columns:
-                validate_datetime_column(data[self.available_at_column])
-                self._version_column = self.available_at_column
-                self._internal_columns.add(self.available_at_column)
-                self._feature_names = [col for col in data.columns if col not in self._internal_columns]
-                self._horizons = None
-            else:
-                self._version_column = None
-                self._feature_names = [col for col in data.columns if col not in self._internal_columns]
-                self._horizons = None
-
-            if not is_sorted:
-                if self._version_column == self.available_at_column:
-                    self.data = data.sort_values(
-                        by=[self.index_name, self.available_at_column],
-                        ascending=[True, False],
-                    )
-                elif self._version_column == self.horizon_column:
-                    self.data = data.sort_values(
-                        by=[self.index_name, self.horizon_column],
-                        ascending=[True, True],
-                    )
-                else:
-                    self.data = data.sort_index(ascending=True)
-            return
-
-        frame = into_narwhals(data)
-        columns = frame_columns(frame)
-        if self.index_name not in columns:
-            raise TypeError(f"Polars data must contain a '{self.index_name}' column.")
-
-        self.data = data
-        self._internal_columns = {col for col in columns if col.startswith("__")}
-        self._internal_columns.add(self.index_name)
-
-        if self.horizon_column in columns:
-            self._version_column = self.horizon_column
-            self._internal_columns.add(self.horizon_column)
-            unique_horizons = collect_if_lazy(frame.select(nw.col(self.horizon_column).unique()))
-            horizon_values = unique_horizons.get_column(self.horizon_column).to_list()
-            self._horizons = list({LeadTime(value=value) for value in horizon_values})
-        elif self.available_at_column in columns:
-            self._version_column = self.available_at_column
-            self._internal_columns.add(self.available_at_column)
-            self._horizons = None
-        else:
-            self._version_column = None
-            self._horizons = None
-
-        self._feature_names = [col for col in columns if col not in self._internal_columns]
-        if check_frequency and len(self.index) >= 2 and not self.frequency_matches(self.index):
-            msg = f"Data frequency does not match the sample_interval ({sample_interval})."
-            raise ValueError(msg)
 
         if not is_sorted:
             sort_columns = [self.index_name]
@@ -226,7 +170,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             if self._version_column is not None:
                 sort_columns.append(self._version_column)
                 descending.append(self._version_column == self.available_at_column)
-            self.data = to_native(frame.sort(by=sort_columns, descending=descending))
+            self.data = frame.sort(by=sort_columns, descending=descending)
 
     @property
     @override
@@ -234,8 +178,17 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if isinstance(self.data, pd.DataFrame):
             return cast(pd.DatetimeIndex, self.data.index)
 
-        timestamps = collect_if_lazy(into_narwhals(self.data).select(nw.col(self.index_name)))
+        timestamps = collect_if_lazy(self.data.select(nw.col(self.index_name)))
         return pd.DatetimeIndex(timestamps.get_column(self.index_name).to_list(), name=self.index_name)
+
+    @property
+    def timestamp_in_index(self) -> bool:
+        """Whether native pandas output restores timestamps as the index."""
+        return self._timestamp_in_index
+
+    @timestamp_in_index.setter
+    def timestamp_in_index(self, value: bool) -> None:
+        self._timestamp_in_index = value
 
     @property
     @override
@@ -262,6 +215,50 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         """
         return self._horizons
 
+    @classmethod
+    def _canonicalize(cls, data: FrameInputType) -> tuple[nw.DataFrame | nw.LazyFrame, bool]:
+        """Normalize timestamp storage while recording the pandas output convention."""
+        if isinstance(data, pd.DataFrame):
+            if not isinstance(data.index, pd.DatetimeIndex):
+                raise TypeError("Data index must be a pandas DatetimeIndex.")
+            if cls.index_name in data.columns:
+                msg = "Pandas input cannot contain a 'timestamp' feature column when its index is the timestamp."
+                raise TypeError(msg)
+            data.index.name = cls.index_name
+            frame, index_column = into_narwhals_timeseries(data)
+            return frame.rename({index_column: cls.index_name}), True
+
+        frame = into_narwhals(data)
+        if cls.index_name not in frame_columns(frame):
+            msg = f"Input frame must contain a '{cls.index_name}' column."
+            raise TypeError(msg)
+        return frame, False
+
+    def _set_version_metadata(
+        self,
+        data: FrameInputType,
+        frame: nw.DataFrame | nw.LazyFrame,
+        columns: list[str],
+    ) -> None:
+        """Populate version columns, horizons, and validation metadata."""
+        if self.horizon_column in columns:
+            if isinstance(data, pd.DataFrame):
+                validate_timedelta_column(data[self.horizon_column])
+            self._version_column = self.horizon_column
+            self._internal_columns.add(self.horizon_column)
+            unique_horizons = collect_if_lazy(frame.select(nw.col(self.horizon_column).unique()))
+            horizon_values = unique_horizons.get_column(self.horizon_column).to_list()
+            self._horizons = list({LeadTime(value=value) for value in horizon_values})
+        elif self.available_at_column in columns:
+            if isinstance(data, pd.DataFrame):
+                validate_datetime_column(data[self.available_at_column])
+            self._version_column = self.available_at_column
+            self._internal_columns.add(self.available_at_column)
+            self._horizons = None
+        else:
+            self._version_column = None
+            self._horizons = None
+
     @property
     def available_at_series(self) -> pd.Series | None:
         """Get the availability times as a pandas Series.
@@ -272,9 +269,14 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         """
         if self._version_column is None:
             return None
+        timestamp = nw.col(self.index_name)
         if self._version_column == self.available_at_column:
-            return self.data[self.available_at_column]
-        return self.data.index - self.data[self.horizon_column]
+            available_at = nw.col(self.available_at_column)
+        else:
+            available_at = timestamp - nw.col(self.horizon_column)
+        values = collect_if_lazy(self.data.select(timestamp, available_at.alias("__available_at__")))
+        index = pd.DatetimeIndex(values.get_column(self.index_name).to_list(), name=self.index_name)
+        return pd.Series(values.get_column("__available_at__").to_list(), index=index, name=self.available_at_column)
 
     @property
     def lead_time_series(self) -> pd.Series | None:
@@ -289,18 +291,28 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if self._version_column is None:
             return None
         if self._version_column == self.horizon_column:
-            return self.data[self.horizon_column]
-        return self.data.index - self.data[self.available_at_column]
+            lead_time = nw.col(self.horizon_column)
+        else:
+            lead_time = nw.col(self.index_name) - nw.col(self.available_at_column)
+        values = collect_if_lazy(self.data.select(nw.col(self.index_name), lead_time.alias("__lead_time__")))
+        index = pd.DatetimeIndex(values.get_column(self.index_name).to_list(), name=self.index_name)
+        return pd.Series(values.get_column("__lead_time__").to_list(), index=index, name=self.horizon_column)
 
-    def _copy_with_data(self, data: DataFrameType) -> Self:
+    def _copy_with_data(self, data: FrameInputType) -> Self:
         # Fast way to copy self with new data and skipping validation since invariants are preserved.
         new_instance = object.__new__(self.__class__)
         new_instance.__dict__.update(self.__dict__)
-        new_instance.data = data
-        if isinstance(data, pd.DataFrame):
-            columns = data.columns
+        if isinstance(data, (nw.DataFrame, nw.LazyFrame)):
+            frame = data
+        elif isinstance(data, pd.DataFrame) and self.index_name in data.columns:
+            frame = into_narwhals(data.reset_index(drop=True))
         else:
-            columns = frame_columns(into_narwhals(data))
+            frame, index_column = into_narwhals_timeseries(data)
+            if index_column != self.index_name:
+                frame = frame.rename({index_column: self.index_name})
+        new_instance.timestamp_in_index = self.timestamp_in_index
+        new_instance.data = frame
+        columns = frame_columns(frame)
         new_instance._feature_names = [col for col in columns if col not in self._internal_columns]  # noqa: SLF001
         return new_instance
 
@@ -309,45 +321,59 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if start is None and end is None:
             return self
 
-        if isinstance(self.data, pd.DataFrame):
-            start_idx, end_idx = unsafe_sorted_range_slice_idxs(data=self.data.index, start=start, end=end)
-            data_filtered = self.data.iloc[start_idx:end_idx]
-        else:
-            frame = into_narwhals(self.data)
-            condition = nw.lit(True)
-            if start is not None:
-                condition = condition & (nw.col(self.index_name) >= start)
-            if end is not None:
-                condition = condition & (nw.col(self.index_name) < end)
-            data_filtered = to_native(frame.filter(condition))
+        condition = nw.lit(value=True)
+        if start is not None:
+            condition = condition & (nw.col(self.index_name) >= start)
+        if end is not None:
+            condition = condition & (nw.col(self.index_name) < end)
+        data_filtered = self.data.filter(condition)
         return self._copy_with_data(data=data_filtered)
 
     @override
     def filter_by_available_before(self, available_before: datetime) -> Self:
-        available_at_series = self.available_at_series
-        if available_at_series is None:
+        if self._version_column is None:
             return self
-
-        data_filtered = self.data[available_at_series <= available_before]
+        available_at = (
+            nw.col(self.available_at_column)
+            if self._version_column == self.available_at_column
+            else nw.col(self.index_name) - nw.col(self.horizon_column)
+        )
+        data_filtered = self.data.filter(available_at <= available_before)
         return self._copy_with_data(data=data_filtered)
 
     @override
     def filter_by_available_at(self, available_at: AvailableAt) -> Self:
-        available_at_series = self.available_at_series
-        if available_at_series is None:
+        if self._version_column is None:
             return self
-
-        cutoff = available_at.apply_index(self.index)
-        data_filtered = self.data[available_at_series <= cutoff]
+        timestamp = nw.col(self.index_name)
+        reference = timestamp
+        if available_at.tzinfo is not None:
+            reference = timestamp.dt.convert_time_zone(str(available_at.tzinfo))
+        cutoff = reference.dt.truncate("1d") + timedelta(
+            days=available_at.day_offset,
+            hours=available_at.time_of_day.hour,
+            minutes=available_at.time_of_day.minute,
+        )
+        available_at_expression = (
+            nw.col(self.available_at_column)
+            if self._version_column == self.available_at_column
+            else timestamp - nw.col(self.horizon_column)
+        )
+        if available_at.tzinfo is not None:
+            available_at_expression = available_at_expression.dt.convert_time_zone(str(available_at.tzinfo))
+        data_filtered = self.data.filter(available_at_expression <= cutoff)
         return self._copy_with_data(data=data_filtered)
 
     @override
     def filter_by_lead_time(self, lead_time: LeadTime) -> Self:
-        lead_time_series = self.lead_time_series
-        if lead_time_series is None:
+        if self._version_column is None:
             return self
-
-        data_filtered = self.data[lead_time_series >= lead_time.value]
+        lead_time_expression = (
+            nw.col(self.horizon_column)
+            if self._version_column == self.horizon_column
+            else nw.col(self.index_name) - nw.col(self.available_at_column)
+        )
+        data_filtered = self.data.filter(lead_time_expression >= lead_time.value)
         return self._copy_with_data(data=data_filtered)
 
     @override
@@ -355,7 +381,25 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if self._version_column is None:
             return self
 
-        data_selected = self.data[~self.data.index.duplicated(keep="first")].drop(columns=[self._version_column])
+        if isinstance(self.data, nw.LazyFrame):
+            selected_version_column = "__selected_version__"
+            while selected_version_column in frame_columns(self.data):
+                selected_version_column = f"_{selected_version_column}"
+            selected_version = (
+                nw.col(self._version_column).min()
+                if self._version_column == self.horizon_column
+                else nw.col(self._version_column).max()
+            )
+            selected_versions = self.data.group_by(self.index_name).agg(selected_version.alias(selected_version_column))
+            data_selected = self.data.join(selected_versions, on=self.index_name, how="left").filter(
+                nw.col(self._version_column) == nw.col(selected_version_column)
+            )
+            data_selected = data_selected.drop([self._version_column, selected_version_column]).unique(
+                subset=[self.index_name], keep="any"
+            )
+        else:
+            data_selected = self.data.unique(subset=[self.index_name], keep="first").drop(self._version_column)
+        data_selected = data_selected.sort(self.index_name)
         result = self._copy_with_data(data=data_selected)
         result._horizons = None  # noqa: SLF001 - Clear out all versioning metadata
         result._version_column = None  # noqa: SLF001 - Clear out all versioning metadata
@@ -367,7 +411,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             New dataset containing only rows with timestamps in the mask.
         """
-        data_filtered = self.data.loc[self.index.isin(mask)]
+        data_filtered = self.data.filter(nw.col(self.index_name).is_in(mask.to_list()))
 
         return self._copy_with_data(data=data_filtered)
 
@@ -383,8 +427,24 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if self.horizons is None:
             return self
 
-        data_selected = cast(pd.DataFrame, self.data[self.lead_time_series == horizon.value])
+        lead_time_expression = (
+            nw.col(self.horizon_column)
+            if self._version_column == self.horizon_column
+            else nw.col(self.index_name) - nw.col(self.available_at_column)
+        )
+        data_selected = self.data.filter(lead_time_expression == horizon.value)
         return self._copy_with_data(data=data_selected)
+
+    def to_native(self, *, collect: bool = False) -> DataFrameType:
+        """Convert the canonical frame to the native backend used at construction.
+
+        Set ``collect`` to materialize a lazy Polars frame before conversion.
+        """
+        frame = collect_if_lazy(self.data) if collect else self.data
+        native_data = to_native_frame(frame)
+        if self._timestamp_in_index and isinstance(native_data, pd.DataFrame):
+            return native_data.set_index(self.index_name)
+        return native_data
 
     def to_pandas(self) -> pd.DataFrame:
         """Convert the dataset to a pandas DataFrame with metadata stored in attrs.
@@ -395,10 +455,13 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             DataFrame with dataset data and metadata in attrs.
         """
-        if isinstance(self.data, pd.DataFrame):
-            df = self.data.copy()
+        native_data = self.to_native(collect=True)
+        if isinstance(native_data, pd.DataFrame):
+            df = native_data.copy()
+            if not isinstance(df.index, pd.DatetimeIndex):
+                df = df.set_index(self.index_name)
         else:
-            frame = collect_if_lazy(into_narwhals(self.data))
+            frame = collect_if_lazy(self.data)
             df = pd.DataFrame({column: frame.get_column(column).to_list() for column in frame.columns})
             df = df.set_index(self.index_name)
         df.attrs["sample_interval"] = timedelta_to_isoformat(self.sample_interval)
@@ -489,7 +552,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             New dataset with the transformation applied.
         """
-        data_new = func(self.data, *args, **kwargs)
+        data_new = func(self.to_native(collect=True), *args, **kwargs)
         return self._copy_with_data(data=data_new)
 
     def select_features(self, feature_names: list[str]) -> "TimeSeriesDataset":
@@ -505,10 +568,10 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         columns_to_select = [index_column, *feature_names]
         if self._version_column is not None:
             columns_to_select.append(self._version_column)
-        data_selected = to_native_timeseries(self.data, frame.select(columns_to_select), index_column)
-        return self.copy_with(data=data_selected, is_sorted=True)
+        data_selected = frame.select(columns_to_select)
+        return self._copy_with_data(data=data_selected)
 
-    def copy_with(self, data: pd.DataFrame, *, is_sorted: bool = False) -> "TimeSeriesDataset":
+    def copy_with(self, data: FrameInputType, *, is_sorted: bool = False) -> "TimeSeriesDataset":
         """Create a copy of the dataset with new data.
 
         Args:
@@ -518,13 +581,16 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             New TimeSeriesDataset instance with the provided data and same metadata.
         """
-        return TimeSeriesDataset(
-            data=data,
-            sample_interval=self.sample_interval,
-            horizon_column=self.horizon_column,
-            available_at_column=self.available_at_column,
-            is_sorted=is_sorted,
-        )
+        dataset = self._copy_with_data(data=data)
+        if is_sorted:
+            return dataset
+        sort_columns = [self.index_name]
+        descending = [False]
+        if self._version_column is not None:
+            sort_columns.append(self._version_column)
+            descending.append(self._version_column == self.available_at_column)
+        dataset.data = dataset.data.sort(by=sort_columns, descending=descending)
+        return dataset
 
     @staticmethod
     def _infer_frequency(index: pd.DatetimeIndex) -> pd.Timedelta:

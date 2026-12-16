@@ -129,17 +129,18 @@ def load_source_dataset(*, scale_factor: int = 1) -> TimeSeriesDataset:
     source = load_liander_dataset()
     start = datetime.fromisoformat("2024-03-01T00:00:00+00:00")
     base = source.filter_by_range(start=start, end=start + timedelta(days=60))
-    if not isinstance(base.data, pd.DataFrame):
+    native_base = base.to_native(collect=True)
+    if not isinstance(native_base, pd.DataFrame):
         raise TypeError("The Liander benchmark fixture must load as a pandas DataFrame.")
-    if base.data.empty:
+    if native_base.empty:
         raise ValueError("The Liander benchmark fixture does not contain the requested 60-day window.")
     if scale_factor == 1:
         return base
 
-    span = base.data.index[-1] - base.data.index[0] + base.sample_interval
+    span = native_base.index[-1] - native_base.index[0] + base.sample_interval
     repeated = []
     for offset in range(scale_factor):
-        chunk = base.data.copy()
+        chunk = native_base.copy()
         chunk.index = chunk.index + offset * span
         repeated.append(chunk)
     expanded = pd.concat(repeated).sort_index()
@@ -148,14 +149,15 @@ def load_source_dataset(*, scale_factor: int = 1) -> TimeSeriesDataset:
 
 def dataset_for_backend(source: TimeSeriesDataset, backend: Backend) -> TimeSeriesDataset:
     """Build a fresh dataset in the requested backend before a timed workload."""
-    if not isinstance(source.data, pd.DataFrame):
+    native_source = source.to_native(collect=True)
+    if not isinstance(native_source, pd.DataFrame):
         raise TypeError("Benchmark source data must be pandas-backed before backend conversion.")
     if backend == "pandas":
-        return TimeSeriesDataset(data=source.data.copy(), sample_interval=source.sample_interval, is_sorted=True)
+        return TimeSeriesDataset(data=native_source.copy(), sample_interval=source.sample_interval, is_sorted=True)
 
     import polars as pl  # noqa: PLC0415 - Polars is an optional benchmark backend.
 
-    native_data = pl.from_pandas(source.data.reset_index())
+    native_data = pl.from_pandas(native_source.reset_index())
     if backend == "polars_lazy":
         native_data = native_data.lazy()
     return TimeSeriesDataset(data=native_data, sample_interval=source.sample_interval, is_sorted=True)
@@ -245,20 +247,22 @@ def to_pandas(dataset: TimeSeriesDataset) -> pd.DataFrame:
 
 
 def _materialized_shape(dataset: TimeSeriesDataset, backend: Backend) -> tuple[int, int]:
+    frame = dataset.to_native()
     if backend == "pandas":
-        return dataset.data.shape
+        if not isinstance(frame, pd.DataFrame):
+            raise TypeError("Expected a pandas DataFrame for the pandas benchmark case.")
+        return frame.shape
 
     import polars as pl  # noqa: PLC0415 - Polars is an optional benchmark backend.
 
     if backend == "polars_lazy":
-        frame = dataset.data
         if not isinstance(frame, pl.LazyFrame):
             raise TypeError("Expected a Polars LazyFrame for the lazy benchmark case.")
-        return frame.collect().shape
-    frame = dataset.data
+        materialized = frame.collect()
+        return materialized.height, materialized.width - 1
     if not isinstance(frame, pl.DataFrame):
         raise TypeError("Expected a Polars DataFrame for the eager benchmark case.")
-    return frame.shape
+    return frame.height, frame.width - 1
 
 
 def run_preprocessing_benchmark(
