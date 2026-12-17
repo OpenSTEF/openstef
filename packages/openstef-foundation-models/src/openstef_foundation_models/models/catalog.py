@@ -121,6 +121,18 @@ class Chronos3(StrEnum):
     SMALL = "chronos-3-small"
     BASE = "chronos-3-base"
 
+    @property
+    def publishes_static(self) -> bool:
+        """Whether this size has a static-shape variant on the Hub.
+
+        BASE ships dynamic only: its static graph needs about 12 GB to load in ONNX Runtime, against about 2 GB
+        for the dynamic graph, and the static variant only buys speed.
+
+        Returns:
+            ``False`` for BASE, ``True`` for the other sizes.
+        """
+        return self is not Chronos3.BASE
+
     def checkpoint(
         self,
         variant: CheckpointVariant = CheckpointVariant.DYNAMIC,
@@ -137,7 +149,13 @@ class Chronos3(StrEnum):
         Returns:
             A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` pointing at the published
             weights and their metadata.
+
+        Raises:
+            ValueError: If *variant* is STATIC for a size that does not publish one (see :attr:`publishes_static`).
         """
+        if variant is CheckpointVariant.STATIC and not self.publishes_static:
+            msg = f"{self.value} publishes only the dynamic variant; use CheckpointVariant.DYNAMIC"
+            raise ValueError(msg)
         return HubCheckpoint(
             repo_id=f"{HF_NAMESPACE}/{CHRONOS3_REPO}",
             filename=f"{self.value}/{self.value}{variant.filename_suffix}.onnx",
