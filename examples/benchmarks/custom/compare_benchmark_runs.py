@@ -65,14 +65,28 @@ first_run_path = Path(
 )
 second_run_name = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_SECOND_NAME", "GBLinear")
 second_run_path = Path(os.environ.get("OPENSTEF_BENCHMARK_COMPARE_SECOND_PATH", "./benchmark_results/GBLinear"))
+third_run_name = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_THIRD_NAME")
+third_run_path = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_THIRD_PATH")
 first_metrics_path = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_FIRST_METRICS_PATH")
 second_metrics_path = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_SECOND_METRICS_PATH")
+third_metrics_path = os.environ.get("OPENSTEF_BENCHMARK_COMPARE_THIRD_METRICS_PATH")
 
-# One storage per run — keys are human-readable labels shown in comparison plots.
+run_configurations: list[tuple[RunName, Path]] = [
+    (first_run_name, first_run_path),
+    (second_run_name, second_run_path),
+]
+if (third_run_name is None) != (third_run_path is None):
+    msg = "Set both OPENSTEF_BENCHMARK_COMPARE_THIRD_NAME and OPENSTEF_BENCHMARK_COMPARE_THIRD_PATH."
+    raise ValueError(msg)
+if third_run_name is not None and third_run_path is not None:
+    run_configurations.append((third_run_name, Path(third_run_path)))
+
 run_storages: dict[RunName, BenchmarkStorage] = {
-    first_run_name: LocalBenchmarkStorage(base_path=first_run_path),
-    second_run_name: LocalBenchmarkStorage(base_path=second_run_path),
+    name: LocalBenchmarkStorage(base_path=path) for name, path in run_configurations
 }
+if len(run_storages) != len(run_configurations):
+    msg = "Run labels must be unique."
+    raise ValueError(msg)
 
 # Check that results exist.
 for name, storage in run_storages.items():
@@ -83,9 +97,13 @@ for name, storage in run_storages.items():
 
 
 def write_runtime_memory_comparison(
-    run_names: tuple[str, str], metrics_paths: tuple[Path, Path], output_path: Path
+    run_names: list[RunName], metrics_paths: list[Path], output_path: Path
 ) -> None:
     """Write an interactive comparison of completed run duration and peak memory."""
+    if len(run_names) != len(metrics_paths):
+        msg = "Provide exactly one metrics file for each run."
+        raise ValueError(msg)
+
     run_records: list[dict[str, object]] = []
     for metrics_path in metrics_paths:
         metrics_data = json.loads(metrics_path.read_text(encoding="utf-8"))
@@ -111,7 +129,7 @@ def write_runtime_memory_comparison(
     elapsed_minutes = [float(value) / 60 for value in elapsed_seconds]
     peak_rss_gib = [float(value) / 1024**3 for value in peak_rss_bytes]
     figure = make_subplots(rows=1, cols=2, subplot_titles=("Elapsed time", "Peak process-tree memory"))
-    colors = ["#167D9A", "#D06B3C"]
+    colors = ["#167D9A", "#D06B3C", "#4C956C"][: len(run_names)]
     figure.add_trace(
         go.Bar(
             x=list(run_names),
@@ -170,12 +188,16 @@ comparison = BenchmarkComparisonPipeline(
 )
 comparison.run(run_data=run_storages, strict=STRICT_COMPARISON)
 
-if first_metrics_path and second_metrics_path:
+metrics_paths = [first_metrics_path, second_metrics_path]
+if third_run_name is not None:
+    metrics_paths.append(third_metrics_path)
+
+if any(metrics_paths):
+    if not all(metrics_paths):
+        msg = "Provide a metrics path for every run to generate the runtime/memory chart."
+        raise ValueError(msg)
     write_runtime_memory_comparison(
-        run_names=(first_run_name, second_run_name),
-        metrics_paths=(Path(first_metrics_path), Path(second_metrics_path)),
+        run_names=list(run_storages),
+        metrics_paths=[Path(path) for path in metrics_paths if path is not None],
         output_path=OUTPUT_PATH / "runtime_memory_comparison.html",
     )
-elif first_metrics_path or second_metrics_path:
-    msg = "Provide both benchmark metrics paths to generate the runtime/memory chart."
-    raise ValueError(msg)
