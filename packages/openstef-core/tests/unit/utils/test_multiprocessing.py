@@ -5,6 +5,7 @@
 """Tests for multiprocessing utilities."""
 
 # Fix for macOS multiprocessing hanging in tests
+import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Literal
@@ -35,7 +36,11 @@ def test_run_parallel_single_process():
     ("mode"),
     [
         pytest.param("loky", id="loky"),
-        pytest.param("fork", id="fork"),
+        pytest.param(
+            "fork",
+            id="fork",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="the fork start method does not exist on Windows"),
+        ),
     ],
 )
 def test_run_parallel_multiple_processes(mode: Literal["loky", "fork"]):

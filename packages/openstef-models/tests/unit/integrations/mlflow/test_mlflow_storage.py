@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,8 +18,6 @@ from openstef_models.integrations.mlflow import MLFlowStorage
 from openstef_models.integrations.mlflow.mlflow_storage import normalize_tracking_uri
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from mlflow.entities import Run
 
 
@@ -318,7 +317,8 @@ def test_search_run__returns_matching_run(storage: MLFlowStorage, model_id: str)
     [
         pytest.param("./mlflow", "file:///", id="relative-dot"),
         pytest.param("relative/path/to/mlflow", "file:///", id="relative-bare"),
-        pytest.param("/absolute/posix/path", "file:///absolute/posix/path", id="absolute-posix"),
+        # On Windows a rooted path without a drive resolves against the current drive.
+        pytest.param("/absolute/posix/path", Path("/absolute/posix/path").resolve().as_uri(), id="absolute-posix"),
         pytest.param("D:\\mlflow", "file:///", id="windows-drive"),
         pytest.param("https://mlflow.example.com", "https://mlflow.example.com", id="https"),
         pytest.param("https://mlflow.example.com:5000", "https://mlflow.example.com:5000", id="https-port"),
