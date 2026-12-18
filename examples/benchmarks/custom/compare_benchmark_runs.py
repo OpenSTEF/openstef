@@ -28,7 +28,8 @@
 Usage:
     1. First run at least two models with run_liander2024_benchmark.py
        (e.g. ExampleBaseline and GBLinear).
-    2. Then run this script to generate side-by-side comparison plots.
+    2. Then run this script to generate side-by-side comparison plots and an
+       interactive forecast version explorer for one target.
 
 Output is saved to ./benchmark_results_comparison/liander2024/.
 """
@@ -86,3 +87,39 @@ comparison = BenchmarkComparisonPipeline(
     target_provider=target_provider,
 )
 comparison.run(run_data=run_storages)
+
+# %% [markdown]
+# ## Explore forecast versions
+#
+# Step through the forecasts of each run per issue time for a single target, using
+# [`ForecastVersionPlotter`](https://openstef.github.io/openstef/api/generated/openstef_beam.analysis.plots.ForecastVersionPlotter.html).
+# Use the slider to move between issue times and click the legend to toggle runs and quantile bands.
+# Every slider step embeds its own data, so keep the period short.
+
+# %%
+from datetime import timedelta
+
+from openstef_beam.analysis.plots import ForecastVersionPlotter
+
+target = target_provider.get_targets()[0]
+start = target.benchmark_start
+end = start + timedelta(days=7)
+
+plotter = ForecastVersionPlotter()
+for name, storage in run_storages.items():
+    predictions = storage.load_backtest_output(target).filter_by_range(start=start, end=end + plotter.lookahead)
+    plotter.add_model(name, predictions)
+
+measurements = target_provider.get_measurements_for_target(target).select_version().data[target_provider.target_column]
+plotter.add_measurements(measurements.loc[start - plotter.lookback : end + plotter.lookahead])
+
+if target.upper_limit is not None and target.lower_limit is not None:
+    plotter.add_limit(target.upper_limit, "Upper Limit").add_limit(target.lower_limit, "Lower Limit")
+elif target.limit is not None:
+    plotter.add_limit(target.limit, "Upper Limit").add_limit(-target.limit, "Lower Limit")
+
+fig = plotter.plot(title=target.description, start=start, end=end)
+versions_path = OUTPUT_PATH / "forecast_versions" / f"{target.name}.html"
+versions_path.parent.mkdir(parents=True, exist_ok=True)
+fig.write_html(versions_path, include_plotlyjs="cdn", auto_play=False)
+fig.show()

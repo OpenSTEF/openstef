@@ -9,6 +9,7 @@ visualizations, including time series, metrics, and statistical plots.
 """
 
 from .forecast_time_series_plotter import ForecastTimeSeriesPlotter
+from .forecast_version_plotter import ForecastVersionPlotter
 from .grouped_target_metric_plotter import GroupedTargetMetricPlotter
 from .precision_recall_curve_plotter import PrecisionRecallCurvePlotter
 from .quantile_calibration_box_plotter import QuantileCalibrationBoxPlotter
@@ -18,6 +19,7 @@ from .windowed_metric_plotter import WindowedMetricPlotter
 
 __all__ = [
     "ForecastTimeSeriesPlotter",
+    "ForecastVersionPlotter",
     "GroupedTargetMetricPlotter",
     "PrecisionRecallCurvePlotter",
     "QuantileCalibrationBoxPlotter",
