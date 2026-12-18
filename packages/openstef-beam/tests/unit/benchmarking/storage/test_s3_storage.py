@@ -143,7 +143,8 @@ def test_s3_path_construction(local_storage: LocalBenchmarkStorage, target: Benc
     # Assert
     expected_prefix = s3_prefix.strip("/") if s3_prefix else ""
     # The path should contain the relative path from base_path
-    relative_path = test_file.relative_to(local_storage.base_path)
+    # S3 keys always use forward slashes, so compare against the POSIX form of the path.
+    relative_path = test_file.relative_to(local_storage.base_path).as_posix()
     if expected_prefix:
         expected_path = f"s3://test-bucket/{expected_prefix}/{relative_path}"
     else:
