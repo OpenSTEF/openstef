@@ -116,7 +116,7 @@ class CyclicFeaturesAdder(BaseConfig, TimeSeriesTransform):
         if "season" in self.included_features:
             features.append(
                 self._compute_cyclic_feature(
-                    phase=data.index.dayofyear,
+                    phase=data.index.day_of_year,
                     period=NUM_DAYS_IN_YEAR,
                     index=data.index,
                     name="season",
