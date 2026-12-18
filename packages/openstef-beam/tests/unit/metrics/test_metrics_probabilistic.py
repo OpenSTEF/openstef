@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: MPL-2.0
 
 from collections.abc import Sequence
+from typing import Literal
 
 import numpy as np
 import pytest
 from sklearn.metrics import mean_pinball_loss as sk_mean_pinball_loss
 
-from openstef_beam.metrics import crps, mean_absolute_calibration_error, rcrps
-from openstef_beam.metrics.metrics_probabilistic import QuantileWeightingMethod, mean_pinball_loss
+from openstef_beam.metrics import brier_score, confusion_matrix, crps, mean_absolute_calibration_error, rcrps
+from openstef_beam.metrics.metrics_probabilistic import QuantileWeightingMethod, _quantile_cdf, mean_pinball_loss
 from openstef_core.types import Q
 
 
@@ -206,3 +207,100 @@ def test_mean_pinball_loss_matches_sklearn_average_when_multi_quantile():
     # Assert
     # Multi-quantile mean should equal average of sklearn per-quantile losses
     assert np.allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+
+def test_quantile_cdf_matches_per_row_interpolation() -> None:
+    # Arrange: continuous values, so no ties and both limits agree
+    rng = np.random.default_rng(0)
+    quantiles = [Q(0.05), Q(0.25), Q(0.5), Q(0.75), Q(0.95)]
+    y_pred = np.sort(rng.normal(size=(200, len(quantiles))), axis=1)
+    levels = np.asarray(quantiles, dtype=float)
+
+    for threshold in (-3.0, -0.4, 0.0, 0.7, 3.0):
+        expected = np.array([np.interp(threshold, row, levels) for row in y_pred])
+        for inclusive in (False, True):
+            # Act / Assert: np.interp clamps to the outermost levels, as documented
+            np.testing.assert_allclose(_quantile_cdf(y_pred, quantiles, threshold, inclusive=inclusive), expected)
+
+
+@pytest.mark.parametrize(
+    ("row", "left", "right"),
+    [
+        # 0.3, 0.5 and 0.7 of the mass sit at 100: a jump from 0.3 to 0.7
+        pytest.param([80.0, 100.0, 100.0, 100.0, 120.0], 0.3, 0.7, id="inner-tie"),
+        # every quantile at 100: the jump spans the outermost levels
+        pytest.param([100.0, 100.0, 100.0, 100.0, 100.0], 0.1, 0.9, id="flat"),
+    ],
+)
+def test_quantile_cdf_takes_the_requested_side_of_a_jump(row: list[float], left: float, right: float) -> None:
+    quantiles = [Q(0.1), Q(0.3), Q(0.5), Q(0.7), Q(0.9)]
+    y_pred = np.array([row])
+
+    assert _quantile_cdf(y_pred, quantiles, 100.0, inclusive=False)[0] == pytest.approx(left)
+    assert _quantile_cdf(y_pred, quantiles, 100.0, inclusive=True)[0] == pytest.approx(right)
+
+
+def test_quantile_cdf_sorts_crossed_quantiles() -> None:
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    crossed = np.array([[120.0, 100.0, 80.0]])
+    ordered = np.array([[80.0, 100.0, 120.0]])
+
+    np.testing.assert_allclose(
+        _quantile_cdf(crossed, quantiles, 110.0, inclusive=False),
+        _quantile_cdf(ordered, quantiles, 110.0, inclusive=False),
+    )
+
+
+@pytest.mark.parametrize(
+    ("y_true", "direction", "expected"),
+    [
+        # p(above 110) = 0.3 on both rows
+        pytest.param([130.0, 90.0], "above", (0.3 - 1) ** 2 / 2 + 0.3**2 / 2, id="above"),
+        # p(below 110) = 0.7 on both rows
+        pytest.param([130.0, 90.0], "below", 0.7**2 / 2 + (0.7 - 1) ** 2 / 2, id="below"),
+    ],
+)
+def test_brier_score(y_true: list[float], direction: Literal["above", "below"], expected: float) -> None:
+    y_pred = np.array([[80.0, 100.0, 120.0], [80.0, 100.0, 120.0]])
+
+    result = brier_score(np.array(y_true), y_pred, [Q(0.1), Q(0.5), Q(0.9)], 110.0, direction=direction)
+
+    assert result == pytest.approx(expected)
+
+
+def test_brier_score_counts_a_peak_at_the_limit_like_confusion_matrix() -> None:
+    # Arrange: observations exactly at the limits, forecasts certain of them
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    y_true = np.array([1.0, -1.0])
+    y_pred = np.array([[1.0, 1.0, 1.0], [-1.0, -1.0, -1.0]])
+    cm = confusion_matrix(y_true=y_true, y_pred=y_true, limit_pos=1.0, limit_neg=-1.0)
+
+    # Act
+    above = brier_score(y_true[:1], y_pred[:1], quantiles, 1.0, direction="above")
+    below = brier_score(y_true[1:], y_pred[1:], quantiles, -1.0, direction="below")
+
+    # Assert: both are peaks for confusion_matrix, and scored as peaks with p = 0.9
+    assert cm.true_positives.all()
+    assert above == pytest.approx(0.1**2)
+    assert below == pytest.approx(0.1**2)
+
+
+def test_brier_score_rewards_a_sharp_correct_forecast() -> None:
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    y_true = np.array([200.0, 0.0])
+    sharp = np.array([[190.0, 200.0, 210.0], [-10.0, 0.0, 10.0]])
+    vague = np.array([[0.0, 100.0, 200.0], [0.0, 100.0, 200.0]])
+
+    assert brier_score(y_true, sharp, quantiles, 100.0) < brier_score(y_true, vague, quantiles, 100.0)
+
+
+def test_brier_score_leaves_out_samples_with_nan() -> None:
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    y_pred = np.array([[80.0, 100.0, 120.0], [80.0, np.nan, 120.0], [80.0, 100.0, 120.0]])
+    y_true = np.array([130.0, 130.0, np.nan])
+
+    assert brier_score(y_true, y_pred, quantiles, 110.0) == pytest.approx((0.3 - 1) ** 2)
+
+
+def test_brier_score_is_nan_without_samples() -> None:
+    assert np.isnan(brier_score(np.array([]), np.empty((0, 3)), [Q(0.1), Q(0.5), Q(0.9)], 1.0))

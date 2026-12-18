@@ -37,6 +37,7 @@ from openstef_beam.metrics.metrics_deterministic import (
 )
 from openstef_beam.metrics.metrics_helpers import SampleWeighter, skill_score
 from openstef_beam.metrics.metrics_probabilistic import (
+    brier_score,
     crps,
     crpss,
     mean_absolute_calibration_error,
@@ -48,6 +49,7 @@ __all__ = [
     "ConfusionMatrix",
     "PrecisionRecall",
     "SampleWeighter",
+    "brier_score",
     "completeness",
     "confusion_matrix",
     "crps",
