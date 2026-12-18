@@ -41,6 +41,12 @@ that expresses how uncertain it is. That spread is a set of quantiles, the same 
 output the rest of OpenSTEF produces, so a foundation-model forecast drops into the same plots,
 metrics, and pipelines.
 
+The forecast horizon is not a fixed setting. It is derived from your lead times: the model
+emits the smallest whole number of output patches that covers the requested lead, so a short
+lead produces a short forecast and a long lead produces a longer one. Lead times that exceed
+the checkpoint's maximum horizon are rejected rather than silently truncated, so you always
+know the forecast covers what you asked for.
+
 Foundation model or trained model?
 ----------------------------------
 
@@ -108,6 +114,14 @@ special hardware and add an accelerator when you need more throughput. OpenSTEF 
 machine and picks a sensible default; the
 :doc:`Foundation Model Forecasting guide </user_guide/guides/foundation_model_forecasting>`
 covers choosing the hardware yourself and matching model size to machine.
+
+.. warning::
+
+   macOS CoreML acceleration requires a static-shape checkpoint. The default checkpoint
+   variant is now dynamic, so CoreML users must explicitly select the static variant.
+   See the
+   :doc:`Foundation Model Forecasting guide </user_guide/guides/foundation_model_forecasting>`
+   for details.
 
 .. seealso::
 

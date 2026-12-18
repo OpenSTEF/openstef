@@ -154,9 +154,9 @@ providers for both deterministic and probabilistic evaluation:
    * - ``RCRPSProvider``
      - Relative Continuous Ranked Probability Score for probabilistic evaluation.
    * - ``RCSProvider``
-     - Interval coverage score for quantile calibration assessment.
+     - Regression Coverage Score. Measures the fraction of observed values inside symmetric prediction intervals (e.g., P10-P90) for quantile calibration assessment.
    * - ``RIQDProvider``
-     - Interval sharpness metric for symmetric quantile ranges.
+     - Relative Inter-Quantile Distance. Measures prediction interval width normalized by measurement range for symmetric quantile pairs.
 
 You can implement custom providers to add domain-specific metrics.
 

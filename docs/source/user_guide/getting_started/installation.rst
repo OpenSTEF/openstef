@@ -20,11 +20,6 @@ System Requirements
    OpenSTEF 4.0 requires Python 3.12+ for optimal performance and modern type safety features. 
    If you need Python 3.10/3.11 support, consider using OpenSTEF 3.x.
 
-.. note::
-   The ``openstef-foundation-models`` package requires Python <3.15. If you need
-   Python 3.15+, you can still use the other OpenSTEF packages, but foundation-model
-   forecasters will not be available.
-
 Package Overview
 ================
 
@@ -348,11 +343,6 @@ If you see a Python version error:
     ERROR: Package 'openstef' requires a different Python: 3.11.0 not in '>=3.12,<4.0'
 
 Upgrade to Python 3.12 or higher. We recommend using `pyenv <https://github.com/pyenv/pyenv>`_ or `conda <https://conda.io/>`_ to manage Python versions.
-
-.. note::
-   The ``openstef-foundation-models`` package has a tighter upper bound (Python <3.15).
-   If you are on Python 3.15+, you can still install the other OpenSTEF packages but
-   must omit the ``[foundation-models]`` and ``[all]`` extras.
 
 **Package Not Found**
 

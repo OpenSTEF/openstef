@@ -16,7 +16,7 @@ What Is Short-Term Energy Forecasting?
 
 Short-term energy forecasting (STEF) is the task of predicting electrical load or
 generation at specific points in the grid over horizons ranging from 15 minutes to
-approximately 7 days. Grid operators rely on these forecasts to make operational
+approximately 14 days. Grid operators rely on these forecasts to make operational
 decisions: managing congestion, planning transport capacity, coordinating with upstream
 and downstream network operators, and minimizing grid losses.
 
@@ -87,7 +87,9 @@ Forecast Horizons
 
 The **forecast horizon** (or lead time) is the time gap between when a prediction is
 made and the period it covers. OpenSTEF supports horizons from 15 minutes to
-approximately 7 days.
+approximately 14 days, depending on the model and checkpoint configuration. Traditional
+tree-based models typically target horizons up to a few days, while foundation models
+such as Chronos-2 can reach up to 14 days on dynamic checkpoints.
 
 A critical constraint: **lags must respect the forecast horizon.** If you are
 forecasting 36 hours ahead, you cannot use data from 24 hours ago because it will not
