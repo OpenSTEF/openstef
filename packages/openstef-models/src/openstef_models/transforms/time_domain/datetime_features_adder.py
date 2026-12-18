@@ -69,9 +69,9 @@ class DatetimeFeaturesAdder(BaseConfig, TimeSeriesTransform):
         features = [
             pd.DataFrame(
                 data={
-                    "is_week_day": (data.index.weekday < MIN_WEEKEND_IDX).astype(int),
-                    "is_weekend_day": (data.index.weekday >= MIN_WEEKEND_IDX).astype(int),
-                    "is_sunday": (data.index.weekday == SUNDAY_IDX).astype(int),
+                    "is_week_day": (data.index.day_of_week < MIN_WEEKEND_IDX).astype(int),
+                    "is_weekend_day": (data.index.day_of_week >= MIN_WEEKEND_IDX).astype(int),
+                    "is_sunday": (data.index.day_of_week == SUNDAY_IDX).astype(int),
                 },
                 index=data.index,
             )

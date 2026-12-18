@@ -187,6 +187,9 @@ ini_options.filterwarnings = [
   # this via `poe tests --relaxed` (-W default). Add a scoped `ignore` below only
   # when an external warning cannot be fixed in our code, with a justification.
   "error",
+  # pvlib 0.16.2 replaces this deprecated access (pvlib/pvlib-python#2924).
+  # Remove this filter once the resolved pvlib version is >=0.16.2.
+  "ignore:DatetimeIndex\\.dayofyear is deprecated:Warning:pvlib\\..*",
   # XGBoost upstream: `booster=gblinear` deprecation is emitted by the bundled C++
   # library; we cannot suppress it at source and still need the linear booster.
   "ignore:.*booster=gblinear.*is deprecated.*:UserWarning",
