@@ -116,7 +116,7 @@ def test_heatmap_top_n_limits_features(contributions_dataset: TimeSeriesDataset)
 def test_heatmap_prediction_line_values(contributions_dataset: TimeSeriesDataset) -> None:
     """Prediction = sum(feature contributions) + bias."""
     # Arrange
-    df = contributions_dataset.data
+    df = contributions_dataset.to_pandas()
     feature_cols = [c for c in df.columns if c not in {TARGET_COLUMN, BIAS_COLUMN}]
     expected_prediction = df[feature_cols].sum(axis=1) + df[BIAS_COLUMN]
 
@@ -141,7 +141,7 @@ def test_waterfall_starts_with_bias(contributions_dataset: TimeSeriesDataset) ->
 
 def test_waterfall_ends_with_prediction_total(contributions_dataset: TimeSeriesDataset) -> None:
     # Arrange
-    df = contributions_dataset.data
+    df = contributions_dataset.to_pandas()
     feature_cols = [c for c in df.columns if c not in {TARGET_COLUMN, BIAS_COLUMN}]
     expected_prediction = float(df[BIAS_COLUMN].iloc[0]) + float(df[feature_cols].iloc[0].sum())
 
@@ -168,7 +168,7 @@ def test_waterfall_top_n_limits_bars(contributions_dataset: TimeSeriesDataset) -
 
 def test_waterfall_title_contains_timestamp(contributions_dataset: TimeSeriesDataset) -> None:
     # Arrange
-    expected_ts = str(contributions_dataset.data.index[3])
+    expected_ts = str(contributions_dataset.index[3])
 
     # Act
     fig = ContributionsPlotter.plot_waterfall(contributions_dataset, timestep=3)
@@ -198,7 +198,7 @@ def test_bar_top_n_limits_bars(contributions_dataset: TimeSeriesDataset) -> None
 
 def test_bar_values_are_mean_absolute(contributions_dataset: TimeSeriesDataset) -> None:
     # Arrange
-    df = contributions_dataset.data
+    df = contributions_dataset.to_pandas()
     feature_cols = [c for c in df.columns if c not in {TARGET_COLUMN, BIAS_COLUMN}]
     expected = df[feature_cols].abs().mean().sort_values(ascending=True)  # reversed for plotly
 

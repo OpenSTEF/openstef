@@ -28,6 +28,14 @@ def test_multiple_lag_features():
     simple_versioned_dataset = VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": pd.to_datetime(
+                    [
+                        "2025-01-01T10:00:00",
+                        "2025-01-01T11:00:00",
+                        "2025-01-01T12:00:00",
+                        "2025-01-01T13:00:00",
+                    ]
+                ),
                 "available_at": pd.to_datetime(
                     [
                         "2025-01-01T10:00:00",
@@ -37,15 +45,7 @@ def test_multiple_lag_features():
                     ]
                 ),
                 "load": [100.0, 110.0, 120.0, 130.0],
-            },
-            index=pd.to_datetime(
-                [
-                    "2025-01-01T10:00:00",
-                    "2025-01-01T11:00:00",
-                    "2025-01-01T12:00:00",
-                    "2025-01-01T13:00:00",
-                ]
-            ),
+            }
         ),
         sample_interval=timedelta(hours=1),
     )
@@ -98,8 +98,9 @@ def test_multiple_lag_features():
         name=lag_2h_col,
     )
 
-    actual_1h = snapshot.data[lag_1h_col]
-    actual_2h = snapshot.data[lag_2h_col]
+    native_snapshot = snapshot.to_pandas()
+    actual_1h = native_snapshot[lag_1h_col]
+    actual_2h = native_snapshot[lag_2h_col]
 
     pd.testing.assert_series_equal(actual_1h, expected_1h, check_freq=False)
     pd.testing.assert_series_equal(actual_2h, expected_2h, check_freq=False)
@@ -136,24 +137,24 @@ def test_lag_transform_with_horizon_filtering():
             [
                 pd.DataFrame(
                     {
+                        "timestamp": timestamps,
                         "available_at": timestamps + timedelta(days=3),
                         "signal": ["bad"] * len(timestamps),
                     },
-                    index=timestamps,
                 ),
                 pd.DataFrame(
                     {
+                        "timestamp": timestamps,
                         "available_at": timestamps + timedelta(days=5),
                         "signal": ["okay"] * len(timestamps),
                     },
-                    index=timestamps,
                 ),
                 pd.DataFrame(
                     {
+                        "timestamp": timestamps,
                         "available_at": timestamps + timedelta(days=10),
                         "signal": ["best"] * len(timestamps),
                     },
-                    index=timestamps,
                 ),
             ]
         ),
@@ -173,9 +174,10 @@ def test_lag_transform_with_horizon_filtering():
     # The test verifies that the correct version quality is accessed when data is available
 
     # Check if we have data for each lag and verify the version quality when available
-    lag_5d_data = snapshot.data["signal_lag_-P5D"].dropna()
-    lag_7d_data = snapshot.data["signal_lag_-P7D"].dropna()
-    lag_12d_data = snapshot.data["signal_lag_-P12D"].dropna()
+    native_snapshot = snapshot.to_pandas()
+    lag_5d_data = native_snapshot["signal_lag_-P5D"].dropna()
+    lag_7d_data = native_snapshot["signal_lag_-P7D"].dropna()
+    lag_12d_data = native_snapshot["signal_lag_-P12D"].dropna()
 
     # Test that when data is available, it's from the correct quality version
     if len(lag_5d_data) > 0:
@@ -192,7 +194,7 @@ def test_lag_transform_with_horizon_filtering():
 
     # Verify that the snapshot maintains the original timestamp range
     original_range = pd.date_range("2025-01-01T10:00:00", periods=5, freq="D")
-    assert len(snapshot.data.index) == len(original_range), "Snapshot should maintain original timestamp range"
+    assert len(snapshot.index) == len(original_range), "Snapshot should maintain original timestamp range"
 
 
 def test_missing_feature_error():
@@ -205,6 +207,14 @@ def test_missing_feature_error():
     simple_versioned_dataset = VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": pd.to_datetime(
+                    [
+                        "2025-01-01T10:00:00",
+                        "2025-01-01T11:00:00",
+                        "2025-01-01T12:00:00",
+                        "2025-01-01T13:00:00",
+                    ]
+                ),
                 "available_at": pd.to_datetime(
                     [
                         "2025-01-01T10:00:00",
@@ -214,15 +224,7 @@ def test_missing_feature_error():
                     ]
                 ),
                 "load": [100.0, 110.0, 120.0, 130.0],
-            },
-            index=pd.to_datetime(
-                [
-                    "2025-01-01T10:00:00",
-                    "2025-01-01T11:00:00",
-                    "2025-01-01T12:00:00",
-                    "2025-01-01T13:00:00",
-                ]
-            ),
+            }
         ),
         sample_interval=timedelta(hours=1),
     )

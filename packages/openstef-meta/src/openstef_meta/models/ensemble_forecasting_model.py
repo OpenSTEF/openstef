@@ -12,8 +12,9 @@ Orchestrates parallel base forecasters whose predictions are aggregated by a
 import logging
 from datetime import datetime
 from functools import partial
-from typing import Self, cast, override
+from typing import Self, override
 
+import narwhals as nw
 import pandas as pd
 from pydantic import Field, PrivateAttr, model_validator
 
@@ -22,6 +23,7 @@ from openstef_core.datasets import (
     ForecastInputDataset,
     TimeSeriesDataset,
 )
+from openstef_core.datasets.dataframe import frame_columns
 from openstef_core.datasets.timeseries_dataset import validate_horizons_present
 from openstef_core.datasets.validated_datasets import EnsembleForecastDataset
 from openstef_core.exceptions import NotFittedError
@@ -264,17 +266,22 @@ class EnsembleForecastingModel(BaseForecastingModel):
         Returns:
             ForecastInputDataset with combined features.
         """
-        additional_df = additional_features.data.loc[
-            :, [col for col in additional_features.data.columns if col not in data.data.columns]
+        data_columns = frame_columns(data.data)
+        additional_columns = [
+            column for column in frame_columns(additional_features.data) if column not in data_columns
         ]
-        # Merge on index to combine datasets
-        combined_df = data.data.join(additional_df)
+        additional_frame = additional_features.data.select(
+            [nw.col(additional_features.index_name), *(nw.col(column) for column in additional_columns)]
+        )
+        combined_frame = data.data.join(additional_frame, on=data.index_name, how="left")
 
-        return ForecastInputDataset(
-            data=combined_df,
+        combined = ForecastInputDataset(
+            data=combined_frame,
             sample_interval=data.sample_interval,
             forecast_start=data.forecast_start,
         )
+        combined.timestamp_in_index = data.timestamp_in_index
+        return combined
 
     def _transform_combiner_data(self, data: TimeSeriesDataset) -> ForecastInputDataset | None:
         # Returns None when no combiner preprocessing is configured, signalling the combiner
@@ -513,7 +520,7 @@ class EnsembleForecastingModel(BaseForecastingModel):
             preprocessed = self.model_specific_preprocessing[forecaster_name].transform(data=preprocessed)
             preprocessed = restore_target(dataset=preprocessed, original_dataset=data, target_column=self.target_column)
             # Apply cutoff and create ForecastInputDataset
-            input_data_start = cast("pd.Series[pd.Timestamp]", preprocessed.index).min().to_pydatetime()
+            input_data_start = pd.Timestamp(min(preprocessed.index.to_list())).to_pydatetime()
             input_data_cutoff = input_data_start + self.cutoff_history
             if forecast_start is not None and forecast_start < input_data_cutoff:
                 input_data_cutoff = forecast_start

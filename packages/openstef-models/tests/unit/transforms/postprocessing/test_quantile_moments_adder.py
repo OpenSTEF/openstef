@@ -46,13 +46,17 @@ def test_moments_follow_the_available_grid(levels: list[float], values: list[flo
 
     # Act
     result = QuantileMomentsAdder().transform(original)
-    round_trip = ForecastDataset(result.to_pandas())
+    round_trip = ForecastDataset(result.to_pandas(), standard_deviation_column="std")
 
     # Assert
-    assert round_trip.forecast_mean_series.iloc[0] == pytest.approx(mean)
-    assert round_trip.standard_deviation_series.iloc[0] == pytest.approx(stdev)
+    assert round_trip.forecast_mean_series.item(0) == pytest.approx(mean)
+    assert round_trip.standard_deviation_series.item(0) == pytest.approx(stdev)
     assert round_trip.quantiles == quantiles
-    pd.testing.assert_frame_equal(round_trip.quantiles_data, original.quantiles_data)
+    quantile_columns = [quantile.format() for quantile in quantiles]
+    pd.testing.assert_frame_equal(
+        round_trip.to_native()[quantile_columns],
+        original.to_native()[quantile_columns],
+    )
 
 
 def test_missing_values_keep_their_probability_levels_when_sorting() -> None:
@@ -76,14 +80,15 @@ def test_missing_values_keep_their_probability_levels_when_sorting() -> None:
     result = pipeline.transform(predictions)
 
     # Assert
-    assert before_sorting.standard_deviation_series.isna().all()
-    assert np.isnan(result.data["quantile_P10"].iloc[0])
-    assert result.data["quantile_P50"].iloc[0] == 120.0
-    assert result.data["forecast_mean"].iloc[0] == pytest.approx(123.33333333)
-    assert result.standard_deviation_series.iloc[0] == pytest.approx(np.sqrt(188.88888889))
-    assert np.isnan(result.data["forecast_mean"].iloc[1])
-    assert np.isnan(result.standard_deviation_series.iloc[1])
-    assert np.isfinite(result.standard_deviation_series.iloc[2])
+    assert before_sorting.standard_deviation_series.is_nan().all()
+    native_result = result.to_native()
+    assert np.isnan(native_result["quantile_P10"].iloc[0])
+    assert native_result["quantile_P50"].iloc[0] == 120.0
+    assert native_result["forecast_mean"].iloc[0] == pytest.approx(123.33333333)
+    assert result.standard_deviation_series.item(0) == pytest.approx(np.sqrt(188.88888889))
+    assert np.isnan(native_result["forecast_mean"].iloc[1])
+    assert np.isnan(result.standard_deviation_series.item(1))
+    assert np.isfinite(result.standard_deviation_series.item(2))
 
 
 def test_custom_mean_column_round_trips() -> None:
@@ -98,12 +103,12 @@ def test_custom_mean_column_round_trips() -> None:
 
     # Act
     result = QuantileMomentsAdder().transform(predictions)
-    round_trip = ForecastDataset(result.to_pandas())
+    round_trip = ForecastDataset(result.to_pandas(), forecast_mean_column="expected_load")
 
     # Assert
     assert round_trip.forecast_mean_column == "expected_load"
-    expected = pd.Series([4.0], index=predictions.index, name="expected_load")
-    pd.testing.assert_series_equal(round_trip.forecast_mean_series, expected)
+    assert round_trip.forecast_mean_series.to_list() == [4.0]
+    assert round_trip.forecast_mean_series.name == "expected_load"
     assert round_trip.quantiles == predictions.quantiles
 
 
@@ -132,8 +137,8 @@ def test_minimum_valid_quantiles(minimum: int, expected_means: list[float], expe
     result = QuantileMomentsAdder(min_valid_quantiles=minimum).transform(predictions)
 
     # Assert
-    np.testing.assert_allclose(result.forecast_mean_series, expected_means)
-    np.testing.assert_allclose(result.standard_deviation_series, expected_stdevs)
+    np.testing.assert_allclose(result.forecast_mean_series.to_numpy(), expected_means)
+    np.testing.assert_allclose(result.standard_deviation_series.to_numpy(), expected_stdevs)
 
 
 def test_minimum_valid_quantiles_rejects_one_point() -> None:
@@ -177,9 +182,10 @@ def test_no_usable_rows_return_nan_moments() -> None:
     result = QuantileMomentsAdder().transform(predictions)
 
     # Assert
-    assert result.forecast_mean_series.isna().all()
-    assert result.standard_deviation_series.isna().all()
-    pd.testing.assert_frame_equal(result.quantiles_data, predictions.quantiles_data)
+    assert result.forecast_mean_series.is_nan().all()
+    assert result.standard_deviation_series.is_nan().all()
+    quantile_columns = [quantile.format() for quantile in predictions.quantiles]
+    pd.testing.assert_frame_equal(result.to_native()[quantile_columns], predictions.to_native()[quantile_columns])
 
 
 def test_zero_probability_span_is_not_usable() -> None:

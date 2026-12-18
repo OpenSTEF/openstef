@@ -22,12 +22,15 @@ handle such data complexities and work well for multi-horizon scenarios.
 """
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Self
 
+import pandas as pd
 from pydantic import ConfigDict, Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.mixins.predictor import BatchPredictor, HyperParams
 from openstef_core.types import LeadTime, Quantile
 
@@ -123,6 +126,21 @@ class Forecaster(BaseConfig, BatchPredictor[ForecastInputDataset, ForecastDatase
             New configuration instance with the specified horizon.
         """
         return self.model_copy(update={"horizons": [horizon]})
+
+    def _input_data_as_pandas(
+        self,
+        data: ForecastInputDataset,
+        start: datetime | None = None,
+    ) -> pd.DataFrame:
+        """Materialize model features as pandas with timestamps in the index."""
+        frame = collect_if_lazy(data.input_data(start=start))
+        index = pd.DatetimeIndex(frame.get_column(data.index_name).to_list(), name=data.index_name)
+        columns = {
+            column: frame.get_column(column).to_list()
+            for column in frame.columns
+            if column != data.index_name
+        }
+        return pd.DataFrame(columns, index=index)
 
     @property
     @abstractmethod

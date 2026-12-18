@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, time, timedelta
 from typing import cast
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field
 from tqdm.auto import tqdm
 
@@ -24,6 +24,7 @@ from openstef_beam.backtesting.backtest_forecaster.mixins import BacktestBatchFo
 from openstef_beam.backtesting.restricted_horizon_timeseries import RestrictedHorizonVersionedTimeSeries
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset, VersionedTimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 
 _logger = logging.getLogger(__name__)
 
@@ -127,8 +128,9 @@ class BacktestPipeline:
             VersionedTimeSeriesDataset containing all predictions with timestamps
             and availability information. Empty dataset if no predictions made.
         """
-        min_start = cast("pd.Series[pd.Timestamp]", ground_truth.index).min().to_pydatetime()
-        max_end = cast("pd.Series[pd.Timestamp]", ground_truth.index).max().to_pydatetime()
+        timestamps = ground_truth.index.to_list()
+        min_start = min(timestamps)
+        max_end = max(timestamps)
 
         # Prepare the input data
         dataset = VersionedTimeSeriesDataset.concat([ground_truth, predictors], mode="outer")
@@ -138,7 +140,7 @@ class BacktestPipeline:
         event_factory = BacktestEventGenerator(
             start=max(start, min_start) if start else min_start,
             end=min(end, max_end) if end else max_end,
-            index=ground_truth.index,
+            index=timestamps,
             sample_interval=ground_truth.sample_interval,
             predict_interval=self.config.predict_interval,
             train_interval=self.config.train_interval,
@@ -168,20 +170,24 @@ class BacktestPipeline:
 
         _logger.info("Finished backtest pipeline")
         if not prediction_list:
+            timestamp_index = ground_truth.index
+            empty_data = nw.from_dict(
+                {"timestamp": [], "available_at": []},
+                schema={"timestamp": timestamp_index.dtype, "available_at": timestamp_index.dtype},
+                backend=timestamp_index.implementation,
+            )
             return TimeSeriesDataset(
-                data=pd.DataFrame(
-                    {
-                        "available_at": pd.Series(dtype="datetime64[ns]"),
-                    },
-                    index=pd.DatetimeIndex([]),
-                ),
+                data=empty_data,
                 sample_interval=self.config.prediction_sample_interval,
             )
 
-        return TimeSeriesDataset(
-            data=pd.concat([pred.data for pred in prediction_list], axis=0),
-            sample_interval=self.config.prediction_sample_interval,
-        )
+        prediction_frames = [prediction.data for prediction in prediction_list]
+        if all(isinstance(frame, nw.LazyFrame) for frame in prediction_frames):
+            concatenated_data = nw.concat([frame for frame in prediction_frames if isinstance(frame, nw.LazyFrame)])
+        else:
+            concatenated_data = nw.concat([collect_if_lazy(frame) for frame in prediction_frames])
+
+        return TimeSeriesDataset(data=concatenated_data, sample_interval=self.config.prediction_sample_interval)
 
     def _process_train_event(self, event: BacktestEvent, dataset: VersionedTimeSeriesDataset) -> None:
         """Process a single training event."""

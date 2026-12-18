@@ -39,7 +39,7 @@ class IsSamePandas:
 
 def assert_timeseries_equal(actual: TimeSeriesDataset, expected: TimeSeriesDataset):
     """Assert that two TimeSeriesDataset objects are equal."""
-    pd.testing.assert_frame_equal(actual.data, expected.data)
+    pd.testing.assert_frame_equal(actual.to_pandas(), expected.to_pandas())
     assert actual.sample_interval == expected.sample_interval, (  # noqa: S101 - exception - testing utility
         f"Sample intervals differ: {actual.sample_interval} != {expected.sample_interval}"
     )
@@ -67,15 +67,13 @@ def create_timeseries_dataset(
     Returns:
         TimeSeriesDataset with the specified structure.
     """
-    data = kwargs
+    data = {"timestamp": index.to_list(), **kwargs}
     if available_ats is not None:
         data["available_at"] = available_ats
     elif horizons is not None:
         data["horizon"] = horizons
 
-    return TimeSeriesDataset(
-        data=pd.DataFrame(data=data, index=index), sample_interval=sample_interval, check_frequency=check_frequency
-    )
+    return TimeSeriesDataset(data=pd.DataFrame(data=data), sample_interval=sample_interval, check_frequency=check_frequency)
 
 
 def create_synthetic_forecasting_dataset(  # noqa: PLR0913, PLR0917 - testing utility keeps call sites straightforward
@@ -164,6 +162,7 @@ def load_liander_dataset(
     local_dir: Path = Path("./liander_dataset"),
     extra_files: list[str] | None = None,
     revision: str = "dce7fe9bbae0d62288986fa97fa1ee7e9d3b7044",
+    lazy: bool = False,
 ) -> TimeSeriesDataset:
     """Download and combine the Liander benchmark dataset into a single TimeSeriesDataset.
 
@@ -176,6 +175,7 @@ def load_liander_dataset(
         local_dir: Local directory for caching downloaded files.
         extra_files: Additional parquet files to download and include (paths relative to repo root).
         revision: Specific revision of the dataset to use.
+        lazy: Scan Parquet files into Polars LazyFrames instead of reading them eagerly.
 
     Returns:
         Combined dataset with all features aligned by timestamp.
@@ -210,7 +210,7 @@ def load_liander_dataset(
         )
 
     datasets = [
-        VersionedTimeSeriesDataset.read_parquet(fp)
+        VersionedTimeSeriesDataset.read_parquet(fp, lazy=lazy)
         for f in files_to_download
         if (fp := local_dir / f).suffix == ".parquet"
     ]

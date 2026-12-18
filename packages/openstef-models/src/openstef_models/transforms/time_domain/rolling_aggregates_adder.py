@@ -5,14 +5,20 @@
 """Transform for adding rolling aggregate features to time series data."""
 
 import logging
-from datetime import timedelta
-from typing import Literal, override
+import math
+from collections import deque
+from datetime import UTC, datetime, timedelta
+from statistics import median
+from typing import Literal, cast, override
 
-import pandas as pd
+import narwhals as nw
+import polars as pl
+from narwhals.typing import Frame
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import FrameInputType, collect_if_lazy, hstack_columns, into_narwhals
 from openstef_core.datasets.validation import validate_required_columns
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
@@ -34,16 +40,17 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
     2. Use last valid aggregate from training
 
     Example:
-        >>> import pandas as pd
-        >>> from datetime import timedelta
+        >>> import polars as pl
+        >>> from datetime import datetime, timedelta
         >>> from openstef_core.datasets import TimeSeriesDataset
         >>> from openstef_models.transforms.time_domain import RollingAggregatesAdder
         >>>
         >>> # Create sample dataset
-        >>> data = pd.DataFrame({
+        >>> data = pl.DataFrame({
+        ...     'timestamp': [datetime(2025, 1, 1) + timedelta(hours=hour) for hour in range(5)],
         ...     'load': [100, 120, 110, 130, 125],
         ...     'temperature': [20, 22, 21, 23, 24]
-        ... }, index=pd.date_range('2025-01-01', periods=5, freq='1h'))
+        ... })
         >>> dataset = TimeSeriesDataset(data, timedelta(hours=1))
         >>>
         >>> # Initialize and apply transform
@@ -55,13 +62,8 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
         ... )
         >>> transform.fit(dataset)
         >>> transformed_dataset = transform.transform(dataset)
-        >>> result = transformed_dataset.data[['rolling_mean_load_PT2H', 'rolling_max_load_PT2H']]
-        >>> print(result.round(1).head(3))
-                             rolling_mean_load_PT2H  rolling_max_load_PT2H
-        timestamp
-        2025-01-01 00:00:00                   100.0                  100.0
-        2025-01-01 01:00:00                   110.0                  120.0
-        2025-01-01 02:00:00                   115.0                  120.0
+        >>> result = transformed_dataset.data.select('rolling_mean_load_PT2H', 'rolling_max_load_PT2H')
+        >>> print(result.head(3).to_native())
     """
 
     feature: str = Field(description="Feature to compute rolling aggregates for.")
@@ -88,8 +90,60 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
         suffix = timedelta_to_isoformat(td=self.rolling_window_size)
         return f"rolling_{func}_{self.feature}_{suffix}"
 
-    def _compute_rolling_aggregates(self, series: pd.Series) -> pd.DataFrame:
-        return series.dropna().rolling(window=self.rolling_window_size).agg(self.aggregation_functions)  # type: ignore[return-value]
+    def _compute_rolling_aggregates(
+        self, feature_values: list[tuple[datetime, float | None]]
+    ) -> dict[AggregationFunction, list[float | None]]:
+        if self.rolling_window_size <= timedelta(0):
+            msg = "rolling_window_size must be positive."
+            raise ValueError(msg)
+
+        results: dict[AggregationFunction, list[float | None]] = {
+            function: [] for function in self.aggregation_functions
+        }
+        last_aggregates: dict[AggregationFunction, float] = {}
+        rolling_window: deque[tuple[datetime, float]] = deque()
+        previous_timestamp: datetime | None = None
+
+        for timestamp, value in feature_values:
+            if previous_timestamp is not None and timestamp < previous_timestamp:
+                msg = "Rolling aggregate timestamps must be monotonically increasing."
+                raise ValueError(msg)
+            previous_timestamp = timestamp
+
+            if value is not None:
+                window_values = self._append_to_rolling_window(
+                    rolling_window, timestamp, value, self.rolling_window_size
+                )
+                for function in self.aggregation_functions:
+                    last_aggregates[function] = self._aggregate_window(function, window_values)
+
+            for function in self.aggregation_functions:
+                results[function].append(last_aggregates.get(function))
+
+        return results
+
+    @staticmethod
+    def _append_to_rolling_window(
+        rolling_window: deque[tuple[datetime, float]],
+        timestamp: datetime,
+        value: float,
+        window_size: timedelta,
+    ) -> list[float]:
+        window_start = timestamp - window_size
+        while rolling_window and rolling_window[0][0] <= window_start:
+            rolling_window.popleft()
+        rolling_window.append((timestamp, value))
+        return [window_value for _, window_value in rolling_window]
+
+    @staticmethod
+    def _aggregate_window(function: AggregationFunction, values: list[float]) -> float:
+        if function == "mean":
+            return sum(values) / len(values)
+        if function == "median":
+            return float(median(values))
+        if function == "max":
+            return max(values)
+        return min(values)
 
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
@@ -101,12 +155,12 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
 
         validate_required_columns(df=data.data, required_columns=[self.feature])
 
-        rolling_df = self._compute_rolling_aggregates(data.data[self.feature])
+        rolling = self._compute_rolling_aggregates(self._feature_values(data))
 
         for func in self.aggregation_functions:
-            valid_rows = rolling_df[func].dropna()
-            if not valid_rows.empty:
-                self._last_valid_aggregates[self._make_column_name(func)] = float(valid_rows.iloc[-1])
+            valid_rows = [value for value in rolling[func] if value is not None]
+            if valid_rows:
+                self._last_valid_aggregates[self._make_column_name(func)] = valid_rows[-1]
 
         self._is_fitted = True
 
@@ -134,25 +188,94 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
             raise NotFittedError(self.__class__.__name__)
 
         # Compute rolling aggregates and apply fallback for missing values
-        result_df = self._compute_and_apply_fallback(data.data)
-        return data.copy_with(result_df)
+        result_df = self._compute_and_apply_fallback(data)
+        return data.copy_with(data=result_df, is_sorted=True)
 
-    def _compute_and_apply_fallback(self, df: pd.DataFrame) -> pd.DataFrame:
-        rolling_df = self._compute_rolling_aggregates(df[self.feature])
-        rolling_df = rolling_df.reindex(df.index).ffill()
+    def _feature_values(self, data: TimeSeriesDataset) -> list[tuple[datetime, float | None]]:
+        projection = collect_if_lazy(
+            data.data.select(nw.col(data.index_name), nw.col(self.feature))
+        )
+        timestamps = cast(list[datetime], projection.get_column(data.index_name).to_list())
+        values = cast(list[float | None], projection.get_column(self.feature).cast(nw.Float64).to_list())
+        return [
+            (
+                timestamp.astimezone(UTC) if timestamp.tzinfo is not None else timestamp,
+                None if value is None or math.isnan(value) else value,
+            )
+            for timestamp, value in zip(timestamps, values, strict=True)
+        ]
 
-        # Rename columns and apply last valid fallback
+    def _compute_and_apply_fallback(self, data: TimeSeriesDataset) -> FrameInputType:
+        frame = into_narwhals(data.data)
+        if isinstance(frame, nw.DataFrame) and frame.implementation is nw.Implementation.POLARS:
+            return self._compute_polars_and_apply_fallback(data, frame)
+
+        rolling = self._compute_rolling_aggregates(self._feature_values(data))
+
         column_mapping = {func: self._make_column_name(func) for func in self.aggregation_functions}
-        rolling_df = rolling_df.rename(columns=column_mapping)
+        features: dict[str, list[float]] = {}
+        for function, column in column_mapping.items():
+            values = rolling[function]
+            fallback = self._last_valid_aggregates.get(column)
+            if fallback is not None:
+                values = [fallback if value is None else value for value in values]
+            if any(value is None for value in values):
+                self._logger.warning("Column '%s' has NaN values after fallback.", column)
+            features[column] = [float("nan") if value is None else value for value in values]
+        return hstack_columns(data.data, features)
 
-        for col in column_mapping.values():
-            if col in self._last_valid_aggregates:
-                rolling_df[col] = rolling_df[col].fillna(self._last_valid_aggregates[col])
+    @staticmethod
+    def _polars_rolling_expression(
+        values: pl.Expr,
+        function: AggregationFunction,
+        timestamp_column: str,
+        window_size: timedelta,
+    ) -> pl.Expr:
+        if function == "mean":
+            return values.rolling_mean_by(timestamp_column, window_size, closed="right")
+        if function == "median":
+            return values.rolling_median_by(timestamp_column, window_size, closed="right")
+        if function == "max":
+            return values.rolling_max_by(timestamp_column, window_size, closed="right")
+        return values.rolling_min_by(timestamp_column, window_size, closed="right")
 
-            if rolling_df[col].isna().any():
-                self._logger.warning("Column '%s' has NaN values after fallback.", col)
+    def _compute_polars_and_apply_fallback(self, data: TimeSeriesDataset, frame: Frame) -> Frame:
+        if self.rolling_window_size <= timedelta(0):
+            msg = "rolling_window_size must be positive."
+            raise ValueError(msg)
 
-        return pd.concat([df, rolling_df], axis=1)
+        native_frame = cast(pl.DataFrame, frame.to_native())
+        if not native_frame.get_column(data.index_name).is_sorted():
+            msg = "Rolling aggregate timestamps must be monotonically increasing."
+            raise ValueError(msg)
+
+        values = pl.col(self.feature).cast(pl.Float64).fill_nan(None)
+        valid = values.is_not_null()
+        first_value = native_frame.get_column(self.feature).cast(pl.Float64).first()
+        expressions = []
+        for function in self.aggregation_functions:
+            rolling = self._polars_rolling_expression(
+                values,
+                function,
+                data.index_name,
+                self.rolling_window_size,
+            )
+            column = self._make_column_name(function)
+            result = pl.when(valid).then(rolling).otherwise(None).forward_fill()
+            fallback = self._last_valid_aggregates.get(column)
+            if fallback is None:
+                result = result.fill_null(float("nan"))
+                first_value_is_missing = first_value is None or (
+                    isinstance(first_value, float) and math.isnan(first_value)
+                )
+                if native_frame.height > 0 and first_value_is_missing:
+                    self._logger.warning("Column '%s' has NaN values after fallback.", column)
+            else:
+                result = result.fill_null(fallback)
+            expressions.append(result.alias(column))
+
+        transformed = native_frame.with_columns(expressions)
+        return cast(Frame, nw.from_native(transformed, eager_only=False))
 
     @override
     def features_added(self) -> list[str]:

@@ -4,6 +4,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import pandas as pd
 import polars as pl
 import pytest
@@ -63,16 +64,17 @@ def test_gblinear_forecaster__fit_predict(
 
     # Check that necessary quantiles are present
     expected_columns = [q.format() for q in expected_quantiles]
-    assert list(result.data.columns) == expected_columns, (
-        f"Expected columns {expected_columns}, got {list(result.data.columns)}"
+    assert list(result.feature_names) == expected_columns, (
+        f"Expected columns {expected_columns}, got {list(result.feature_names)}"
     )
 
     # Forecast data quality
-    assert not result.data.isna().any().any(), "Forecast should not contain NaN or None values"
+    native_result = result.to_pandas()
+    assert not native_result.isna().any().any(), "Forecast should not contain NaN or None values"
 
     # Since forecast is deterministic with fixed random seed, check value spread (vectorized)
     # All quantiles should have some variation (not all identical values)
-    stds = result.data.std()
+    stds = native_result.std()
     assert (stds > 0).all(), f"All columns should have variation, got stds: {dict(stds)}"
 
 
@@ -99,7 +101,7 @@ def test_gblinear_forecaster__with_sample_weights(
 
     # Create dataset without weights for comparison
     data_without_weights = ForecastInputDataset(
-        data=sample_dataset_with_weights.data.drop(columns=["sample_weight"]),
+        data=sample_dataset_with_weights.to_native().drop(columns=["sample_weight"]),
         sample_interval=sample_dataset_with_weights.sample_interval,
         target_column=sample_dataset_with_weights.target_column,
         forecast_start=sample_dataset_with_weights.forecast_start,
@@ -116,12 +118,14 @@ def test_gblinear_forecaster__with_sample_weights(
 
     # Assert
     # Both should produce valid forecasts
-    assert not result_with_weights.data.isna().any().any(), "Weighted forecast should not contain NaN values"
-    assert not result_without_weights.data.isna().any().any(), "Unweighted forecast should not contain NaN values"
+    native_with_weights = result_with_weights.to_pandas()
+    native_without_weights = result_without_weights.to_pandas()
+    assert not native_with_weights.isna().any().any(), "Weighted forecast should not contain NaN values"
+    assert not native_without_weights.isna().any().any(), "Unweighted forecast should not contain NaN values"
 
     # Sample weights should affect the model, so results should be different
     # (This is a statistical test - with different weights, predictions should differ)
-    differences = (result_with_weights.data - result_without_weights.data).abs()
+    differences = (native_with_weights - native_without_weights).abs()
     assert differences.sum().sum() > 0, "Sample weights should affect model predictions"
 
 
@@ -166,14 +170,18 @@ def test_gblinear_forecaster_predict_contributions(
     assert forecaster.is_fitted, "Model should be fitted after calling fit()"
 
     # Columns should be [*input_features, "bias"]
-    input_features = list(sample_forecast_input_dataset.input_data().columns)
+    input_features = [
+        column
+        for column in sample_forecast_input_dataset.input_data().columns
+        if column != sample_forecast_input_dataset.index_name
+    ]
     expected_columns = [*input_features, "bias"]
-    assert list(result.data.columns) == expected_columns, (
-        f"Expected columns {expected_columns}, got {list(result.data.columns)}"
+    assert list(result.feature_names) == expected_columns, (
+        f"Expected columns {expected_columns}, got {list(result.feature_names)}"
     )
 
     # Contributions (features + bias) should sum to approximately the prediction value
-    assert not result.data.isna().any().any(), "Contributions should not contain NaN values"
+    assert not result.to_native().isna().any().any(), "Contributions should not contain NaN values"
 
 
 @pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
@@ -182,10 +190,13 @@ def test_gblinear_forecaster_preserves_polars_backend(
     lazy: bool,
 ):
     # Arrange
-    pandas_data = sample_forecast_input_dataset.data
+    pandas_data = sample_forecast_input_dataset.to_pandas()
     expected_forecast_count = int((pandas_data.index >= sample_forecast_input_dataset.forecast_start).sum())
     native_data = pl.DataFrame(
-        {"timestamp": sample_forecast_input_dataset.index.to_list(), **{column: pandas_data[column].to_list() for column in pandas_data.columns}}
+        {
+            "timestamp": sample_forecast_input_dataset.index.to_list(),
+            **{column: pandas_data[column].to_list() for column in pandas_data.columns},
+        }
     )
     data = native_data.lazy() if lazy else native_data
     dataset = ForecastInputDataset(
@@ -207,7 +218,7 @@ def test_gblinear_forecaster_preserves_polars_backend(
     result = forecaster.predict(dataset)
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
     result_data = result.data.collect() if lazy else result.data
-    assert result_data.height == expected_forecast_count
+    assert result_data.shape[0] == expected_forecast_count
     assert result_data.get_column("quantile_P50").null_count() == 0

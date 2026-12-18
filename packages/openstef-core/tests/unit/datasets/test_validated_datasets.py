@@ -89,14 +89,12 @@ def test_sample_weight_series__returns_ones_when_column_missing(basic_input_data
 
 def test_sample_weight_series__returns_column_values(weighted_input_dataset: ForecastInputDataset):
     """sample_weight_series returns the actual weight column values."""
-    # Arrange
-    expected = pd.Series([1.0, 0.5, 1.0, 0.5, 1.0, 0.5], index=weighted_input_dataset.index, name="sample_weight")
-
     # Act
     weights = weighted_input_dataset.sample_weight_series
 
     # Assert
-    pd.testing.assert_series_equal(weights, expected)
+    assert weights.to_list() == [1.0, 0.5, 1.0, 0.5, 1.0, 0.5]
+    assert weights.name == "sample_weight"
 
 
 def test_input_data__expected_columns(basic_input_dataset: ForecastInputDataset):
@@ -179,8 +177,25 @@ def test_create_forecast_range__correct_range(basic_input_dataset: ForecastInput
 
     # Assert
     assert len(index) == 4  # 00:00, 01:00, 02:00, 03:00
+    assert isinstance(index, list)
     assert index[0] == pd.Timestamp(basic_input_dataset.forecast_start)
     assert index[-1] == expected_end
+
+
+def test_drop_missing_target_values_removes_null_and_nan_targets():
+    timestamps = [datetime(2025, 1, 1, hour=position) for position in range(4)]
+    data = pl.DataFrame(
+        {
+            "timestamp": timestamps,
+            "load": [100.0, None, float("nan"), 130.0],
+        }
+    )
+    dataset = ForecastInputDataset(data, sample_interval=timedelta(hours=1), target_column="load")
+
+    filtered = dataset.drop_missing_target_values()
+
+    assert isinstance(filtered, ForecastInputDataset)
+    assert filtered.target_series.to_list() == [100.0, 130.0]
 
 
 def test_to_pandas_roundtrip(basic_input_dataset: ForecastInputDataset):
@@ -230,14 +245,21 @@ def test_forecast_dataset__invalid_column_raises():
 
 def test_forecast_dataset__median_series(forecast_dataset: ForecastDataset):
     """median_series returns the P50 column."""
-    # Arrange
-    expected = pd.Series([100.0, 110.0, 120.0, 130.0, 140.0, 150.0], index=forecast_dataset.index, name="quantile_P50")
-
     # Act
     median = forecast_dataset.median_series
 
     # Assert
-    pd.testing.assert_series_equal(median, expected)
+    assert median.to_list() == [100.0, 110.0, 120.0, 130.0, 140.0, 150.0]
+    assert median.name == "quantile_P50"
+
+
+def test_forecast_dataset__quantiles_data_contains_only_quantile_columns(forecast_dataset: ForecastDataset):
+    # Act
+    quantiles_data = forecast_dataset.quantiles_data
+
+    # Assert
+    assert list(quantiles_data.columns) == ["quantile_P10", "quantile_P50", "quantile_P90"]
+    assert quantiles_data.to_numpy().shape == (len(forecast_dataset.index), len(forecast_dataset.quantiles))
 
 
 def test_forecast_dataset__median_series_missing_raises(forecast_index: pd.DatetimeIndex):

@@ -92,8 +92,8 @@ def test_selected_weights_and_forecast_use_the_same_quantile(
     )
 
     assert [trace.name for trace in fig.data[1:]] == ["gblinear", "lgbm"]
-    np.testing.assert_array_almost_equal(fig.data[0].y, forecast_dataset.data["quantile_P90"].to_numpy())
-    expected_weights = contributions_dataset.data["gblinear__quantile_P90"].to_numpy()
+    np.testing.assert_array_almost_equal(fig.data[0].y, forecast_dataset.to_pandas()["quantile_P90"].to_numpy())
+    expected_weights = contributions_dataset.to_pandas()["gblinear__quantile_P90"].to_numpy()
     np.testing.assert_array_almost_equal(fig.data[1].y, expected_weights)
     assert fig.layout.yaxis.title.text == "Prediction (P90)"
     assert fig.layout.yaxis2.title.text == "Model weight (P90)"
@@ -105,7 +105,7 @@ def test_top_panel_shows_prediction(
 ) -> None:
     fig = ModelContributionsPlotter.plot_stacked_area(contributions_dataset, forecast=forecast_dataset, quantile=Q(0.5))
     top_trace = fig.data[0]
-    expected = forecast_dataset.data["quantile_P50"].to_numpy()
+    expected = forecast_dataset.to_pandas()["quantile_P50"].to_numpy()
     np.testing.assert_array_almost_equal(top_trace.y, expected)
 
 
@@ -133,8 +133,11 @@ def test_default_quantile_is_p50(
 ) -> None:
     fig = ModelContributionsPlotter.plot_stacked_area(contributions_dataset, forecast_dataset)
 
-    np.testing.assert_array_almost_equal(fig.data[0].y, forecast_dataset.data["quantile_P50"].to_numpy())
-    np.testing.assert_array_almost_equal(fig.data[1].y, contributions_dataset.data["gblinear__quantile_P50"].to_numpy())
+    np.testing.assert_array_almost_equal(fig.data[0].y, forecast_dataset.to_pandas()["quantile_P50"].to_numpy())
+    np.testing.assert_array_almost_equal(
+        fig.data[1].y,
+        contributions_dataset.to_pandas()["gblinear__quantile_P50"].to_numpy(),
+    )
 
 
 def test_figure_exports_as_standalone_html(

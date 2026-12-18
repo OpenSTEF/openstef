@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, override
 
 import joblib
+import narwhals as nw
 import pandas as pd
 from pydantic import Field
 
 from openstef_core.datasets import EnergyComponentDataset, TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.types import EnergyComponentType
 from openstef_models.models.component_splitting.component_splitter import ComponentSplitter, ComponentSplitterConfig
 
@@ -131,20 +133,24 @@ class LinearComponentSplitter(ComponentSplitter):
         Raises:
             ValueError: If required columns are missing.
         """
-        df = data.data
-
         source_col = self.config.source_column
         radiation_col = self.config.radiation_column
         wind_col = self.config.windspeed_100m_column
-
-        # Create feature dataframe with the expected column names
+        selected = collect_if_lazy(
+            data.data.select(
+                nw.col(data.index_name),
+                nw.col(radiation_col),
+                nw.col(wind_col),
+                nw.col(source_col),
+            )
+        )
         input_df = pd.DataFrame(
             {
-                "radiation": df[radiation_col],
-                "windspeed_100m": df[wind_col],
-                "total_load": df[source_col],
+                "radiation": selected.get_column(radiation_col).to_list(),
+                "windspeed_100m": selected.get_column(wind_col).to_list(),
+                "total_load": selected.get_column(source_col).to_list(),
             },
-            index=df.index,
+            index=pd.DatetimeIndex(selected.get_column(data.index_name).to_list(), name=data.index_name),
         )
 
         # Drop rows with NaN values
@@ -200,13 +206,14 @@ class LinearComponentSplitter(ComponentSplitter):
         )
 
         # Reindex to match original input, fill missing with 0
-        components_df = forecasts.reindex(index=data.data.index, fill_value=0.0)
+        components_df = forecasts.reindex(index=pd.DatetimeIndex(data.index.to_list()), fill_value=0.0)
 
         # Only return requested components
         requested_components = self.config.components
         components_df = components_df[[col for col in requested_components if col in components_df.columns]]
 
-        return EnergyComponentDataset(
+        result = EnergyComponentDataset(
             data=components_df,
             sample_interval=data.sample_interval,
         )
+        return result

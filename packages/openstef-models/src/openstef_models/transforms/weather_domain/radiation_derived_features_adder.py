@@ -117,7 +117,16 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
 
         frame, index_column = into_narwhals_timeseries(data.data)
         materialized = to_native(collect_if_lazy(frame.select(index_column, self.radiation_column)))
-        times = pd.DatetimeIndex(materialized[index_column].to_list(), name="timestamp")
+        timestamp_column = materialized[index_column]
+        if isinstance(timestamp_column, pd.Series):
+            times = pd.DatetimeIndex(timestamp_column, name=index_column)
+        else:
+            timestamps = timestamp_column.to_list()
+            timezone = getattr(timestamp_column.dtype, "time_zone", None)
+            if timestamps:
+                times = pd.DatetimeIndex(timestamps, name=index_column)
+            else:
+                times = pd.DatetimeIndex([], tz=timezone, name=index_column)
         if not times.tz:
             raise TimeSeriesValidationError("The datetime index must be timezone-aware.")
         ghi = pd.Series(materialized[self.radiation_column].to_list(), index=times, name="ghi")

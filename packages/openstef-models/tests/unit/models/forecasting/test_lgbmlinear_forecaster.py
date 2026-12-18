@@ -57,16 +57,17 @@ def test_quantile_lgbmlinear_forecaster__fit_predict(
 
     # Check that necessary quantiles are present
     expected_columns = [q.format() for q in expected_quantiles]
-    assert list(result.data.columns) == expected_columns, (
-        f"Expected columns {expected_columns}, got {list(result.data.columns)}"
+    assert list(result.feature_names) == expected_columns, (
+        f"Expected columns {expected_columns}, got {list(result.feature_names)}"
     )
 
     # Forecast data quality
-    assert not result.data.isna().any().any(), "Forecast should not contain NaN or None values"
+    native_result = result.to_pandas()
+    assert not native_result.isna().any().any(), "Forecast should not contain NaN or None values"
 
     # Since forecast is deterministic with fixed random seed, check value spread (vectorized)
     # All quantiles should have some variation (not all identical values)
-    stds = result.data.std()
+    stds = native_result.std()
     assert (stds > 0).all(), f"All columns should have variation, got stds: {dict(stds)}"
 
 
@@ -93,7 +94,7 @@ def test_lgbmlinear_forecaster__with_sample_weights(
 
     # Create dataset without weights for comparison
     data_without_weights = ForecastInputDataset(
-        data=sample_dataset_with_weights.data.drop(columns=["sample_weight"]),
+        data=sample_dataset_with_weights.to_native().drop(columns=["sample_weight"]),
         sample_interval=sample_dataset_with_weights.sample_interval,
         target_column=sample_dataset_with_weights.target_column,
         forecast_start=sample_dataset_with_weights.forecast_start,
@@ -110,12 +111,14 @@ def test_lgbmlinear_forecaster__with_sample_weights(
 
     # Assert
     # Both should produce valid forecasts
-    assert not result_with_weights.data.isna().any().any(), "Weighted forecast should not contain NaN values"
-    assert not result_without_weights.data.isna().any().any(), "Unweighted forecast should not contain NaN values"
+    native_with_weights = result_with_weights.to_pandas()
+    native_without_weights = result_without_weights.to_pandas()
+    assert not native_with_weights.isna().any().any(), "Weighted forecast should not contain NaN values"
+    assert not native_without_weights.isna().any().any(), "Unweighted forecast should not contain NaN values"
 
     # Sample weights should affect the model, so results should be different
     # (This is a statistical test - with different weights, predictions should differ)
-    differences = (result_with_weights.data - result_without_weights.data).abs()
+    differences = (native_with_weights - native_without_weights).abs()
     assert differences.sum().sum() > 0, "Sample weights should affect model predictions"
 
 

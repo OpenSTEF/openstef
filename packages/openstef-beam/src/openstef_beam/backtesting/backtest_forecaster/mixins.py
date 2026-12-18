@@ -13,6 +13,7 @@ from abc import abstractmethod
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
+import narwhals as nw
 from pydantic import Field
 
 from openstef_beam.backtesting.restricted_horizon_timeseries import RestrictedHorizonVersionedTimeSeries
@@ -167,12 +168,9 @@ class BacktestForecasterMixin:
             VersionedTimeSeriesDataset with predictions.
         """
         prediction = self.predict(data)
-
-        return (
-            _version_timeseries_by_timestamp(prediction=prediction, available_at=data.horizon)
-            if prediction is not None
-            else None
-        )
+        if prediction is not None:
+            return _version_timeseries_by_timestamp(prediction=prediction, available_at=data.horizon)
+        return None
 
 
 class BacktestBatchForecasterMixin:
@@ -231,6 +229,6 @@ def _version_timeseries_by_timestamp(prediction: TimeSeriesDataset, available_at
         DataFrame with 'available_at' column added.
     """
     return TimeSeriesDataset(
-        data=prediction.data.assign(available_at=available_at),
+        data=prediction.data.with_columns(nw.lit(available_at).alias("available_at")),
         sample_interval=prediction.sample_interval,
     )

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import cast
 from unittest.mock import patch
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import pytest
@@ -30,22 +31,39 @@ from openstef_core.types import Quantile
     ],
     ids=["default_peak_hours", "custom_peak_hours", "full_day_peak_hours"],
 )
-def test_peak_hours_filtering(start_peak_hours: int, end_peak_hours: int, num_timestamps_after_filtering: int):
+@pytest.mark.parametrize("backend", ["pandas", "polars", "polars_lazy"])
+def test_peak_hours_filtering(
+    start_peak_hours: int,
+    end_peak_hours: int,
+    num_timestamps_after_filtering: int,
+    backend: str,
+) -> None:
     # Arrange
     provider = RMAEPeakHoursProvider(start_peak_hours=start_peak_hours, end_peak_hours=end_peak_hours)
     # Create 24-hour dataset
     start_time = datetime.fromisoformat("2025-01-01T00:00:00")
     times = [start_time + timedelta(minutes=i) for i in range(0, 1440, 15)]
-    index = pd.DatetimeIndex(times)
-    subset = ForecastDataset(
-        data=pd.DataFrame(
+    if backend == "pandas":
+        data = pd.DataFrame(
             {
                 "load": range(len(times)),
                 "quantile_P50": range(len(times)),
-                "horizon": timedelta(hours=24),
             },
-            index=index,
-        ),
+            index=pd.DatetimeIndex(times),
+        )
+    else:
+        polars = pytest.importorskip("polars")
+        data = polars.DataFrame(
+            {
+                "timestamp": times,
+                "load": range(len(times)),
+                "quantile_P50": range(len(times)),
+            }
+        )
+        if backend == "polars_lazy":
+            data = data.lazy()
+    subset = ForecastDataset(
+        data=data,
         target_column="load",
         sample_interval=timedelta(minutes=15),
     )
@@ -214,7 +232,11 @@ def _skill_ground_truth(subset: ForecastDataset) -> ForecastInputDataset:
     history_index = pd.date_range(
         datetime.fromisoformat("2025-05-01T00:00:00"), subset.index[0], freq="1h", inclusive="left"
     )
-    load = pd.concat([pd.Series(5.0, index=history_index), cast(pd.Series, subset.target_series)])
+    measurements = pd.Series(
+        subset.target_series.to_numpy(),
+        index=pd.DatetimeIndex(subset.index.to_list()),
+    )
+    load = pd.concat([pd.Series(5.0, index=history_index), measurements])
     return ForecastInputDataset(
         data=load.to_frame("load"), sample_interval=subset.sample_interval, target_column="load"
     )
@@ -248,7 +270,7 @@ def test_crpss_returns_nan_when_reference_context_is_unavailable() -> None:
     # Arrange: measurements begin after the configured D-1T06:00 cutoff.
     subset = _skill_subset()
     ground_truth = ForecastInputDataset(
-        data=subset.data[["load"]], sample_interval=subset.sample_interval, target_column="load"
+        data=subset.to_pandas()[["load"]], sample_interval=subset.sample_interval, target_column="load"
     )
     provider = CRPSSProvider()
 
@@ -279,7 +301,13 @@ def test_crpss_provider_ignores_rows_without_reference() -> None:
     def reference_builder(**kwargs: object) -> ForecastDataset:
         quantiles = cast(list[Quantile], kwargs["quantiles"])
         return ForecastDataset(
-            data=pd.DataFrame({quantiles[0].format(): [5.0, np.nan, 5.0, np.nan]}, index=subset.index),
+            data=nw.from_dict(
+                {
+                    "timestamp": subset.index.to_list(),
+                    quantiles[0].format(): [5.0, np.nan, 5.0, np.nan],
+                },
+                backend="pandas",
+            ),
             sample_interval=subset.sample_interval,
         )
 

@@ -62,13 +62,14 @@ def test_quantile_weights_combiner__fit_predict(
 
     expected_columns = [q.format() for q in expected_quantiles]
     expected_columns.append("load")
-    assert list(result.data.columns) == expected_columns, (
-        f"Expected columns {expected_columns}, got {list(result.data.columns)}"
+    assert result.feature_names == expected_columns, (
+        f"Expected columns {expected_columns}, got {result.feature_names}"
     )
 
-    assert not result.data.isna().any().any(), "Forecast should not contain NaN or None values"
+    result_frame = result.to_pandas()
+    assert not result_frame.isna().any().any(), "Forecast should not contain NaN or None values"
 
-    stds = result.data.std()
+    stds = result_frame.std()
     assert (stds > 0).all(), f"All columns should have variation, got stds: {dict(stds)}"
 
 
@@ -91,7 +92,7 @@ def test_quantile_weights_combiner__fit_with_additional_features_shorter_index(
     combined dataset to avoid a shape mismatch in sample_weight computation.
     """
     # Arrange — additional_features covers only a subset of ensemble timestamps
-    full_index = ensemble_dataset.data.index
+    full_index = ensemble_dataset.index
     subset_index = full_index[1:]  # drop the first timestamp
 
     rng = np.random.default_rng(42)
@@ -131,7 +132,7 @@ def test_predict_keeps_full_index_when_base_timestamp_missing_from_additional(
     """
     # Arrange — additional_features is longer (future rows) but omits the last base timestamp,
     # and carries an extra feature that is NaN for the future rows.
-    base_index = ensemble_dataset.data.index
+    base_index = pd.DatetimeIndex(ensemble_dataset.index.to_list())
     future_index = pd.date_range(
         base_index[-1] + ensemble_dataset.sample_interval, periods=3, freq=ensemble_dataset.sample_interval
     )
@@ -159,11 +160,13 @@ def test_predict_keeps_full_index_when_base_timestamp_missing_from_additional(
     contributions = combiner.predict_contributions(ensemble_dataset, additional_features=additional_features)
 
     # Assert — full base index forecast, no NaN, and the uncovered row keeps non-zero weights
-    weight_cols = [c for c in contributions.data.columns if c != "load"]
-    assert result.data.index.equals(base_index)
-    assert not result.data.isna().any().any()
-    assert contributions.data.loc[base_index[-1], weight_cols].sum() > 0
-    assert result.data.loc[base_index[-1], Q(0.5).format()] != 0
+    result_frame = result.to_pandas()
+    contribution_frame = contributions.to_pandas()
+    weight_cols = [column for column in contribution_frame.columns if column != "load"]
+    assert result.index.to_list() == base_index.to_list()
+    assert not result_frame.isna().any().any()
+    assert contribution_frame.loc[base_index[-1], weight_cols].sum() > 0
+    assert result_frame.loc[base_index[-1], Q(0.5).format()] != 0
 
 
 def test_predict_renormalizes_weights_when_base_model_predictions_are_nan() -> None:
@@ -208,7 +211,8 @@ def test_predict_renormalizes_weights_when_base_model_predictions_are_nan() -> N
     result = combiner.predict(dataset)
 
     # Assert — rows where gblinear is NaN should still produce valid (non-NaN) predictions
-    nan_rows = result.data[["quantile_P10", "quantile_P50", "quantile_P90"]].iloc[50:]
+    result_frame = result.to_pandas()
+    nan_rows = result_frame[["quantile_P10", "quantile_P50", "quantile_P90"]].iloc[50:]
     assert not nan_rows.isna().any().any(), (
         "Predictions should not be NaN when at least one base model has valid predictions"
     )

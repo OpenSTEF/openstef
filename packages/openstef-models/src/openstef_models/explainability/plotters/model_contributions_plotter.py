@@ -60,7 +60,7 @@ class ModelContributionsPlotter:
             KeyError: If the forecast dataset has no column for the requested
                 quantile.
         """
-        df = contributions.data.drop(columns=[target_column], errors="ignore")
+        df = contributions.to_pandas().drop(columns=[target_column], errors="ignore")
 
         available_columns: dict[tuple[str, str], str] = {}
         for col in df.columns:
@@ -80,7 +80,7 @@ class ModelContributionsPlotter:
 
         selected = df[selected_columns]
 
-        forecast_series = forecast.data[quantile.format()]
+        forecast_series = forecast.to_pandas()[quantile.format()]
 
         fig = VerticalTwoPanelPlotLayout.make_two_panel_time_figure()
         VerticalTwoPanelPlotLayout.add_top_panel_line_plot(fig, forecast_series.index, forecast_series)

@@ -99,8 +99,8 @@ def test_preprocessing(
 
         # Assert
         pd.testing.assert_frame_equal(
-            transformed_ensemble.data,
-            transformed_base.data,
+            transformed_ensemble.to_pandas(),
+            transformed_base.to_pandas(),
             check_dtype=False,
             check_index_type=False,
             check_column_type=False,

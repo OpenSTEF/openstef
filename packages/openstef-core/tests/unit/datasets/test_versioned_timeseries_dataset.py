@@ -6,6 +6,7 @@
 
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from typing import Literal
 
 import narwhals as nw
 import numpy as np
@@ -14,6 +15,7 @@ import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset, VersionedTimeSeriesDataset, validate_horizons_present
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.exceptions import TimeSeriesValidationError
 from openstef_core.testing import create_timeseries_dataset
 from openstef_core.types import AvailableAt, LeadTime
@@ -129,8 +131,75 @@ def test_initialization_with_multiple_parts(dataset_part_a: TimeSeriesDataset, d
     assert len(dataset.data_parts) == 2
     assert dataset.sample_interval == timedelta(hours=1)
     assert sorted(dataset.feature_names) == ["feature_a", "feature_b"]
-    assert isinstance(dataset.index, pd.DatetimeIndex)
+    assert isinstance(dataset.index, nw.Series)
     assert len(dataset.index) == 5  # Union of both parts' indices
+
+
+def test_from_dataframe_accepts_explicit_custom_timestamp_column():
+    timestamps = [datetime(2025, 1, 1, hour=10), datetime(2025, 1, 1, hour=11)]
+    data = pl.DataFrame(
+        {
+            "valid_time": timestamps,
+            "available_at": [timestamp + timedelta(minutes=5) for timestamp in timestamps],
+            "load": [100.0, 110.0],
+        }
+    )
+
+    dataset = VersionedTimeSeriesDataset.from_dataframe(
+        data,
+        sample_interval=timedelta(hours=1),
+        timestamp_column="valid_time",
+    )
+
+    assert dataset.index.to_list() == timestamps
+    assert dataset.data_parts[0].data.columns == ["timestamp", "available_at", "load"]
+
+
+def test_concat_left_and_inner_modes_use_timestamp_values(
+    dataset_part_a: TimeSeriesDataset, dataset_part_b: TimeSeriesDataset
+):
+    first = VersionedTimeSeriesDataset([dataset_part_b])
+    second = VersionedTimeSeriesDataset([dataset_part_a])
+
+    left = VersionedTimeSeriesDataset.concat([first, second], mode="left")
+    inner = VersionedTimeSeriesDataset.concat([first, second], mode="inner")
+
+    assert left.index.to_list() == dataset_part_b.index.to_list()
+    assert inner.index.to_list() == dataset_part_a.index.to_list()
+
+
+def test_select_version_normalizes_mixed_timestamp_precision():
+    timestamp = datetime(2025, 1, 1, tzinfo=UTC)
+    available_at = timestamp + timedelta(minutes=5)
+    microsecond_part = TimeSeriesDataset(
+        pl.DataFrame(
+            {
+                "timestamp": pl.Series("timestamp", [timestamp], dtype=pl.Datetime("us", "UTC")),
+                "available_at": pl.Series("available_at", [available_at], dtype=pl.Datetime("us", "UTC")),
+                "load": [100.0],
+            }
+        ),
+        sample_interval=timedelta(hours=1),
+    )
+    nanosecond_part = TimeSeriesDataset(
+        pl.DataFrame(
+            {
+                "timestamp": pl.Series("timestamp", [timestamp], dtype=pl.Datetime("ns", "UTC")),
+                "available_at": pl.Series("available_at", [available_at], dtype=pl.Datetime("ns", "UTC")),
+                "temperature": [20.0],
+            }
+        ),
+        sample_interval=timedelta(hours=1),
+    )
+    versioned_dataset = VersionedTimeSeriesDataset.concat(
+        [VersionedTimeSeriesDataset([microsecond_part]), VersionedTimeSeriesDataset([nanosecond_part])],
+        mode="left",
+    )
+
+    snapshot = versioned_dataset.select_version().to_native()
+
+    assert snapshot.get_column("load").to_list() == [100.0]
+    assert snapshot.get_column("temperature").to_list() == [20.0]
 
 
 def test_initialization_with_empty_parts():
@@ -156,18 +225,29 @@ def test_initialization_with_overlapping_features(dataset_part_a: TimeSeriesData
         VersionedTimeSeriesDataset([dataset_part_a, dataset_part_a])
 
 
-def test_filter_by_range(versioned_dataset: VersionedTimeSeriesDataset):
+@pytest.mark.parametrize("backend", ["pandas", "polars", "polars_lazy"], ids=["pandas", "polars", "polars_lazy"])
+def test_filter_by_range(versioned_dataset: VersionedTimeSeriesDataset, backend: str):
     """Filter dataset to a specific timestamp window."""
     # Arrange
+    dataset = versioned_dataset
+    if backend != "pandas":
+        parts = []
+        for part in versioned_dataset.data_parts:
+            data = pl.from_pandas(part.data.to_native())
+            if backend == "polars_lazy":
+                data = data.lazy()
+            parts.append(TimeSeriesDataset(data=data, sample_interval=part.sample_interval))
+        dataset = VersionedTimeSeriesDataset(parts)
     start = pd.Timestamp("2023-01-01T10:00:00")
     end = pd.Timestamp("2023-01-01T13:00:00")
 
     # Act
-    filtered = versioned_dataset.filter_by_range(start=start, end=end)
+    filtered = dataset.filter_by_range(start=start, end=end)
+    filtered_parts = [collect_if_lazy(part.data) for part in filtered.data_parts]
 
     # Assert - keeps 10:00-12:00 window, retaining both versions per timestamp in lead-time order
-    np.testing.assert_array_equal(filtered.data_parts[0].data["feature_a"].to_list(), [100, 150, 200, 250, 275, 300])
-    np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
+    np.testing.assert_array_equal(filtered_parts[0].get_column("feature_a").to_list(), [100, 150, 200, 250, 275, 300])
+    np.testing.assert_array_equal(filtered_parts[1].get_column("feature_b").to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
 
 
 def test_filter_by_available_before(versioned_dataset: VersionedTimeSeriesDataset):
@@ -214,11 +294,11 @@ def test_select_version(versioned_dataset: VersionedTimeSeriesDataset):
     selected = versioned_dataset.select_version()
 
     # Assert - older forecasts (100, 200, 275 for feature_a) are dropped in favor of fresher updates
-    native_selected = selected.to_native(collect=True)
-    pd.testing.assert_index_equal(native_selected.index, versioned_dataset.index)
+    native_selected = nw.from_native(selected.to_native(collect=True))
+    assert native_selected.get_column("timestamp").to_list() == versioned_dataset.index.to_list()
     assert sorted(selected.feature_names) == ["feature_a", "feature_b"]
-    np.testing.assert_array_equal(native_selected["feature_a"].values, [100, 200, 275, 330, 360])
-    np.testing.assert_array_equal(native_selected["feature_b"].values, [1.0, 2.0, 3.2, 4.2, 4.8])
+    np.testing.assert_array_equal(native_selected.get_column("feature_a").to_list(), [100, 200, 275, 330, 360])
+    np.testing.assert_array_equal(native_selected.get_column("feature_b").to_list(), [1.0, 2.0, 3.2, 4.2, 4.8])
     assert not selected.is_versioned
 
 
@@ -359,7 +439,8 @@ def test_filter_by_available_before_realistic_energy_forecasting_scenario():
     assert available_data["actual"].iloc[2:].isna().all()
 
 
-def test_parquet_roundtrip(tmp_path: Path):
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_parquet_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: Literal["pandas", "polars"]):
     """Test that parquet roundtrip preserves data, structure, and version selection."""
     # Arrange - weather and load data with different availability times
     weather_data = pd.DataFrame(
@@ -388,23 +469,47 @@ def test_parquet_roundtrip(tmp_path: Path):
     # Act
     parquet_path = tmp_path / "versioned_dataset.parquet"
     original.to_parquet(parquet_path)
-    loaded = VersionedTimeSeriesDataset.read_parquet(parquet_path)
+    loaded = VersionedTimeSeriesDataset.read_parquet(parquet_path, backend=backend)
+
+    collect_calls = 0
+    original_collect = pl.LazyFrame.collect
+
+    def track_collect(frame: pl.LazyFrame) -> pl.DataFrame:
+        nonlocal collect_calls
+        collect_calls += 1
+        return original_collect(frame)
+
+    monkeypatch.setattr(pl.LazyFrame, "collect", track_collect)
+    lazy_loaded = VersionedTimeSeriesDataset.read_parquet(parquet_path, lazy=True)
+    lazy_concatenated = VersionedTimeSeriesDataset.concat(
+        [
+            VersionedTimeSeriesDataset(data_parts=[lazy_loaded.data_parts[0]]),
+            VersionedTimeSeriesDataset(data_parts=[lazy_loaded.data_parts[1]]),
+        ],
+        mode="left",
+    )
 
     # Assert - metadata preserved
     assert loaded.sample_interval == original.sample_interval
     assert loaded.is_versioned == original.is_versioned
     assert loaded.feature_names == original.feature_names
     assert len(loaded.data_parts) == len(original.data_parts)
+    assert all(part.data.implementation.value == backend for part in loaded.data_parts)
+    assert all(isinstance(part.data, nw.LazyFrame) for part in lazy_loaded.data_parts)
+    assert collect_calls == 0
 
     # Assert - each part's data preserved
+    monkeypatch.setattr(pl.LazyFrame, "collect", original_collect)
     for orig_part, loaded_part in zip(original.data_parts, loaded.data_parts, strict=True):
         assert loaded_part.feature_names == orig_part.feature_names
         assert loaded_part.sample_interval == orig_part.sample_interval
-        pd.testing.assert_frame_equal(
-            loaded_part.to_native(collect=True),
-            orig_part.to_native(collect=True),
-            check_freq=False,
-        )
+        loaded_frame = nw.from_native(loaded_part.to_native(collect=True))
+        original_frame = nw.from_native(orig_part.to_native(collect=True))
+        assert loaded_frame.to_dict(as_series=False) == original_frame.to_dict(as_series=False)
+
+    lazy_snapshot = lazy_concatenated.select_version()
+    assert isinstance(lazy_snapshot.data, nw.LazyFrame)
+    assert lazy_snapshot.data.collect().to_dict(as_series=False) == loaded.select_version().data.to_dict(as_series=False)
 
 
 def test_validate_horizons_present_raises_when_requested_horizon_missing():

@@ -4,8 +4,9 @@
 
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import override
+from typing import Literal, override
 
+import narwhals as nw
 import pandas as pd
 import pytest
 from pydantic import ValidationError
@@ -13,7 +14,9 @@ from pydantic_extra_types.coordinate import Latitude, Longitude
 
 from openstef_beam.benchmarking.models import BenchmarkTarget
 from openstef_beam.benchmarking.target_provider import (
+    DataFrameMode,
     SimpleTargetProvider,
+    _find_flatline_chunks,
     filter_away_flatline_chunks,
 )
 from openstef_core.datasets import VersionedTimeSeriesDataset
@@ -83,13 +86,13 @@ def test_get_predictors_for_target(tmp_path: Path, test_target: BenchmarkTarget)
     interval = timedelta(hours=1)
 
     weather = VersionedTimeSeriesDataset.from_dataframe(
-        pd.DataFrame({"temp": range(3), "available_at": index}, index=index), sample_interval=interval
+        pd.DataFrame({"timestamp": index, "temp": range(3), "available_at": index}), sample_interval=interval
     )
     profiles = VersionedTimeSeriesDataset.from_dataframe(
-        pd.DataFrame({"prof": range(3), "available_at": index}, index=index), sample_interval=interval
+        pd.DataFrame({"timestamp": index, "prof": range(3), "available_at": index}), sample_interval=interval
     )
     prices = VersionedTimeSeriesDataset.from_dataframe(
-        pd.DataFrame({"price": range(3), "available_at": index}, index=index), sample_interval=interval
+        pd.DataFrame({"timestamp": index, "price": range(3), "available_at": index}), sample_interval=interval
     )
 
     class TestProvider(SimpleTargetProvider[BenchmarkTarget, None]):
@@ -117,6 +120,65 @@ def test_get_predictors_for_target(tmp_path: Path, test_target: BenchmarkTarget)
 
 
 @pytest.mark.parametrize(
+    ("dataframe_mode", "expected_backend", "expected_lazy"),
+    [
+        pytest.param("pandas", "pandas", False, id="pandas"),
+        pytest.param("polars", "polars", False, id="polars"),
+        pytest.param("polars_scan_collect", "polars", False, id="polars-scan-collect"),
+        pytest.param("polars_lazy", "polars", True, id="polars-lazy"),
+    ],
+)
+def test_measurements_and_evaluation_mask_support_dataframe_modes(
+    tmp_path: Path,
+    test_target: BenchmarkTarget,
+    dataframe_mode: DataFrameMode,
+    expected_backend: str,
+    expected_lazy: bool,
+) -> None:
+    """Load measurements in each backend mode and return backend-neutral evaluation timestamps."""
+    # Arrange
+    timestamps = pd.date_range("2023-01-01", periods=3, freq="h")
+    measurements = VersionedTimeSeriesDataset.from_dataframe(
+        pd.DataFrame({"timestamp": timestamps, "load": [1.0, 2.0, 3.0], "available_at": timestamps}),
+        sample_interval=timedelta(hours=1),
+    )
+    provider = SimpleTargetProvider(
+        data_dir=tmp_path,
+        measurements_path_template="measurements_{name}.parquet",
+        data_sample_interval=timedelta(hours=1),
+        dataframe_mode=dataframe_mode,
+    )
+    measurements_path = provider._get_measurements_path_for_target(test_target)
+    measurements_path.parent.mkdir(parents=True, exist_ok=True)
+    measurements.to_parquet(measurements_path)
+    predictor_paths = [
+        (provider._get_weather_path_for_target(test_target), "temperature"),
+        (tmp_path / provider.profiles_path, "profile"),
+        (tmp_path / provider.prices_path, "price"),
+    ]
+    for path, feature_name in predictor_paths:
+        predictor_dataset = VersionedTimeSeriesDataset.from_dataframe(
+            pd.DataFrame({"timestamp": timestamps, feature_name: [1.0, 2.0, 3.0], "available_at": timestamps}),
+            sample_interval=timedelta(hours=1),
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        predictor_dataset.to_parquet(path)
+
+    # Act
+    loaded = provider.get_measurements_for_target(test_target)
+    predictors = provider.get_predictors_for_target(test_target)
+    evaluation_mask = provider.get_evaluation_mask_for_target(test_target)
+
+    # Assert
+    assert all(part.data.implementation.value == expected_backend for part in loaded.data_parts)
+    assert all(isinstance(part.data, nw.LazyFrame) is expected_lazy for part in loaded.data_parts)
+    assert {"temperature", "profile", "price"} <= set(predictors.feature_names)
+    assert all(part.data.implementation.value == expected_backend for part in predictors.data_parts)
+    assert all(isinstance(part.data, nw.LazyFrame) is expected_lazy for part in predictors.data_parts)
+    assert evaluation_mask == timestamps.to_list()
+
+
+@pytest.mark.parametrize(
     (
         "values",
         "min_length",
@@ -140,20 +202,39 @@ def test_get_predictors_for_target(tmp_path: Path, test_target: BenchmarkTarget)
         ),
     ],
 )
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
 def test_filter_away_flatline_chunks_expected_series(
     values: list[float],
     min_length: int,
     threshold: float,
     expected: list[float],
+    backend: Literal["pandas", "polars"],
 ) -> None:
-    """Compare the filtered output with the expected flatline suppression result."""
+    """Compare flatline suppression results across Narwhals backends."""
     # Arrange
-    index = pd.date_range("2023-01-01", periods=len(values), freq="h")
-    series = pd.Series(values, index=index)
+    series = nw.new_series("load", values, backend=backend)
 
     # Act
     filtered = filter_away_flatline_chunks(series, min_length=min_length, threshold=threshold)
 
-    # Assert: the filtered series matches the expected output
-    expected_series = pd.Series(expected, index=index)
-    pd.testing.assert_series_equal(filtered, expected_series)
+    # Assert
+    assert filtered.name == series.name
+    assert filtered.implementation == series.implementation
+    assert filtered.to_list() == pytest.approx(expected, nan_ok=True)
+
+
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_find_flatline_chunks_matches_existing_detection(backend: Literal["pandas", "polars"]) -> None:
+    """Detect the same flatline interval with each Narwhals backend."""
+    # Arrange
+    measurement_series = nw.new_series(
+        "load",
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 6.0, 6.0, 6.0, 7.0, 8.0],
+        backend=backend,
+    )
+
+    # Act
+    chunks = _find_flatline_chunks(measurement_series, min_length=3, threshold=0.1)
+
+    # Assert
+    assert chunks == [(6, 9)]

@@ -4,8 +4,10 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
@@ -69,10 +71,14 @@ def test_shifter__shift_and_interpolate(
     result = shifter.transform(sample_dataset)
 
     # Assert
-    expected = pd.Series(expected_radiation, index=sample_dataset.index, name="radiation")
-    pd.testing.assert_series_equal(result.data["radiation"], expected)
+    expected = pd.Series(
+        expected_radiation,
+        index=pd.DatetimeIndex(sample_dataset.index.to_list(), name=sample_dataset.index.name),
+        name="radiation",
+    )
+    pd.testing.assert_series_equal(result.to_pandas()["radiation"], expected)
     # Unselected feature should be unchanged
-    assert result.data["load"].tolist() == list(range(8))
+    assert result.data["load"].to_list() == list(range(8))
 
 
 def test_shifter__no_shift_when_intervals_equal(sample_dataset: TimeSeriesDataset):
@@ -114,10 +120,14 @@ def test_shifter__fill_edges(
     result = shifter.transform(sample_dataset)
 
     # Assert — first 6 values are always the shifted+interpolated result
-    assert result.data["radiation"].iloc[:6].tolist() == [230.0, 250.0, 270.0, 290.0, 310.0, 330.0]
+    assert result.data["radiation"].to_list()[:6] == [230.0, 250.0, 270.0, 290.0, 310.0, 330.0]
     # Trailing 2 values depend on fill_edges
-    expected = pd.Series(expected_trailing, name="radiation", index=sample_dataset.index[-2:])
-    pd.testing.assert_series_equal(result.data["radiation"].iloc[-2:], expected)
+    expected = pd.Series(
+        expected_trailing,
+        name="radiation",
+        index=pd.DatetimeIndex(sample_dataset.index.to_list(), name=sample_dataset.index.name)[-2:],
+    )
+    pd.testing.assert_series_equal(result.to_pandas()["radiation"].iloc[-2:], expected)
 
 
 def test_shifter__fill_edges_leading_nan(sample_dataset: TimeSeriesDataset):
@@ -136,10 +146,10 @@ def test_shifter__fill_edges_leading_nan(sample_dataset: TimeSeriesDataset):
     # Assert — leading NaN should be filled with the first original value (200.0)
     expected = pd.Series(
         [200.0, 200.0, 210.0, 230.0, 250.0, 270.0, 290.0, 310.0],
-        index=sample_dataset.index,
+        index=pd.DatetimeIndex(sample_dataset.index.to_list(), name=sample_dataset.index.name),
         name="radiation",
     )
-    pd.testing.assert_series_equal(result.data["radiation"], expected)
+    pd.testing.assert_series_equal(result.to_pandas()["radiation"], expected)
 
 
 def test_shifter__preserves_preexisting_nan():
@@ -168,7 +178,37 @@ def test_shifter__preserves_preexisting_nan():
     # For equidistant cases, pandas nearest picks the later (right) neighbor.
     expected = pd.Series(
         [np.nan, 250.0, 270.0, np.nan, np.nan, 330.0, 340.0, 340.0],
-        index=dataset.index,
+        index=pd.DatetimeIndex(dataset.index.to_list(), name=dataset.index.name),
         name="radiation",
     )
-    pd.testing.assert_series_equal(result.data["radiation"], expected)
+    pd.testing.assert_series_equal(result.to_pandas()["radiation"], expected)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_shifter_preserves_polars_execution_mode(lazy: bool):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="15min")
+    native_data = pl.DataFrame(
+        {"timestamp": timestamps.to_list(), "radiation": [200.0, 220.0, 240.0, 260.0]}
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = TimeSeriesDataset(data, timedelta(minutes=15))
+    shifter = Shifter(
+        selection=FeatureSelection(include={"radiation"}),
+        source_aggregation_period=timedelta(minutes=60),
+        target_aggregation_period=timedelta(minutes=15),
+    )
+
+    # Act
+    result = shifter.transform(dataset)
+
+    # Assert
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    np.testing.assert_allclose(
+        result_data.get_column("radiation").to_numpy(),
+        [230.0, 250.0, np.nan, np.nan],
+        equal_nan=True,
+    )

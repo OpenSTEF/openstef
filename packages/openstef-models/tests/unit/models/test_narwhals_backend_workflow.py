@@ -136,7 +136,7 @@ def test_composed_tutorial_preprocessing_matches_pandas_and_stays_lazy() -> None
     expected = _tutorial_preprocessing().fit_transform(pandas_dataset)
     result = _tutorial_preprocessing().fit_transform(polars_dataset)
 
-    assert isinstance(result.data, pl.LazyFrame)
+    assert isinstance(result.data, nw.LazyFrame)
     assert result.feature_names == expected.feature_names
     pd.testing.assert_frame_equal(
         _to_pandas(result),
@@ -157,7 +157,7 @@ def test_cyclic_transform_does_not_collect_lazy_input(monkeypatch: pytest.Monkey
     monkeypatch.setattr(nw.LazyFrame, "collect", fail_collect)
     result = CyclicFeaturesAdder().transform(dataset)
 
-    assert isinstance(result.data, pl.LazyFrame)
+    assert isinstance(result.data, nw.LazyFrame)
 
 
 def test_quickstart_workflow_fit_predict_matches_all_supported_backends() -> None:
@@ -199,12 +199,14 @@ def test_quickstart_workflow_fit_predict_matches_all_supported_backends() -> Non
 
         assert result is not None
         assert forecast.quantiles == [0.5, 0.1, 0.9]
+        assert isinstance(forecast.data, nw.DataFrame | nw.LazyFrame)
+        native_forecast = forecast.to_native()
         if backend == "pandas":
-            assert isinstance(forecast.data, pd.DataFrame)
+            assert isinstance(native_forecast, pd.DataFrame)
         elif backend == "polars":
-            assert isinstance(forecast.data, pl.DataFrame)
+            assert isinstance(native_forecast, pl.DataFrame)
         else:
-            assert isinstance(forecast.data, pl.LazyFrame)
+            assert isinstance(native_forecast, pl.LazyFrame)
         forecasts_by_backend[backend] = _to_pandas(forecast)
 
     reference = forecasts_by_backend["pandas"]

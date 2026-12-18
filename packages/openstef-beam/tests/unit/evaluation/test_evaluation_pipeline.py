@@ -2,8 +2,10 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Literal
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,6 +17,28 @@ from openstef_core.exceptions import MissingColumnsError
 from openstef_core.testing import create_timeseries_dataset
 from openstef_core.types import AvailableAt, LeadTime, Quantile
 from tests.utils.mocks import DummyMetricProvider
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_subset_metric_to_dataframe_returns_narwhals_frame(backend: Literal["pandas", "polars"]) -> None:
+    # Arrange
+    if backend == "polars":
+        pytest.importorskip("polars")
+    metric = SubsetMetric(
+        window="global",
+        timestamp=datetime.fromisoformat("2020-01-01T00:00:00"),
+        metrics={"global": {"mae": 1.0, "rmse": 2.0}},
+    )
+
+    # Act
+    frame = metric.to_dataframe(backend=backend)
+
+    # Assert
+    assert isinstance(frame, nw.DataFrame)
+    assert frame.columns == ["quantile", "mae", "rmse"]
+    assert frame.get_column("quantile").to_list() == ["global"]
+    assert frame.get_column("mae").to_list() == [1.0]
+    assert frame.get_column("rmse").to_list() == [2.0]
 
 
 @pytest.fixture
@@ -37,10 +61,10 @@ def minimal_ground_truth_dataset() -> VersionedTimeSeriesDataset:
     return VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": pd.date_range("2020-01-01T00:00", periods=4, freq="h"),
                 "target": [1, 2, 3, 4],
                 "available_at": pd.date_range("2020-01-01T00:00", periods=4, freq="h"),
-            },
-            index=pd.date_range("2020-01-01T00:00", periods=4, freq="h"),
+            }
         ),
         sample_interval=timedelta(hours=1),
     )
@@ -150,4 +174,4 @@ def test_ground_truth_with_nans_are_dropped(minimal_config: EvaluationConfig):
     for subset_report in report.subset_reports:
         target = subset_report.subset.target_series
         assert target is not None
-        assert not target.isna().any()
+        assert not target.is_nan().any()

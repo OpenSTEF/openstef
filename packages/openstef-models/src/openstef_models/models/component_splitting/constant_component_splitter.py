@@ -17,7 +17,7 @@ since ratios are predefined by the user.
 import math
 from typing import Self, override
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field, field_validator
 
 from openstef_core.datasets import EnergyComponentDataset, TimeSeriesDataset
@@ -111,16 +111,19 @@ class ConstantComponentSplitter(ComponentSplitter):
 
     @override
     def predict(self, data: TimeSeriesDataset) -> EnergyComponentDataset:
-        source = data.data[self.config.source_column]
+        component_columns = [
+            (
+                nw.col(self.config.source_column) * self.config.component_ratios.get(component, 0.0)
+            ).alias(component.value)
+            for component in self.config.components
+        ]
+        component_data = data.data.select(nw.col(data.index_name), *component_columns)
 
-        components: dict[EnergyComponentType, pd.Series] = {
-            component: source * self.config.component_ratios.get(component, 0.0) for component in self.config.components
-        }
-
-        return EnergyComponentDataset(
-            data=pd.DataFrame(components, index=data.data.index),
+        result = EnergyComponentDataset(
+            data=component_data,
             sample_interval=data.sample_interval,
         )
+        return result
 
     @classmethod
     def known_solar_park(cls) -> Self:

@@ -6,6 +6,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import pandas as pd
 import polars as pl
 import pytest
@@ -29,17 +30,18 @@ def test_daylight_features_basic():
     # Netherlands coordinates
     transform = DaylightFeatureAdder(coordinate=Coordinate(latitude=Latitude(52.0), longitude=Longitude(5.0)))
     result = transform.transform(input_data)
+    native_result = result.to_native()
 
     # Check that daylight column is added
     expected_cols = {"load", "temperature", "daylight_continuous"}
-    assert set(result.data.columns) == expected_cols
+    assert set(result.feature_names) == expected_cols
 
     # Original columns should be preserved with exact values
-    assert result.data["load"].iloc[0] == 100.0
-    assert result.data["temperature"].iloc[1] == 16.2
+    assert native_result["load"].iloc[0] == 100.0
+    assert native_result["temperature"].iloc[1] == 16.2
 
     # Daylight values should be non-negative (physical constraint)
-    assert all(result.data["daylight_continuous"] >= 0)
+    assert all(native_result["daylight_continuous"] >= 0)
 
 
 def test_daylight_features_daytime_values():
@@ -55,7 +57,7 @@ def test_daylight_features_daytime_values():
     result = transform.transform(input_data)
 
     # Summer midday should have positive solar radiation
-    daylight_values = result.data["daylight_continuous"]
+    daylight_values = result.to_native()["daylight_continuous"]
     assert all(daylight_values > 0), "Expected positive daylight during summer midday"
     assert daylight_values.max() > 500, "Expected high solar radiation in June"
 
@@ -73,7 +75,7 @@ def test_daylight_features_nighttime_values():
     result = transform.transform(input_data)
 
     # Night time should have zero or very low solar radiation
-    daylight_values = result.data["daylight_continuous"]
+    daylight_values = result.to_native()["daylight_continuous"]
     assert all(daylight_values < 50), "Expected low/zero daylight during night"
 
 
@@ -96,8 +98,8 @@ def test_daylight_features_different_coordinates():
     )
     capetown_result = capetown_transform.transform(input_data)
 
-    amsterdam_daylight = amsterdam_result.data["daylight_continuous"].iloc[0]
-    capetown_daylight = capetown_result.data["daylight_continuous"].iloc[0]
+    amsterdam_daylight = amsterdam_result.to_native()["daylight_continuous"].iloc[0]
+    capetown_daylight = capetown_result.to_native()["daylight_continuous"].iloc[0]
 
     # June 21st: summer in north, winter in south - should be significantly different
     assert amsterdam_daylight != capetown_daylight, "Different coordinates should give different daylight values"
@@ -109,7 +111,7 @@ def test_daylight_features_preserve_polars_backend_and_match_pandas(lazy: bool):
     index = pd.date_range("2025-06-01 12:00:00", periods=3, freq="h", tz="Europe/Amsterdam")
     coordinate = Coordinate(latitude=Latitude(52.0), longitude=Longitude(5.0))
     pandas_dataset = TimeSeriesDataset(pd.DataFrame({"load": [1.0, 2.0, 3.0]}, index=index), timedelta(hours=1))
-    expected = DaylightFeatureAdder(coordinate=coordinate).transform(pandas_dataset).data["daylight_continuous"]
+    expected = DaylightFeatureAdder(coordinate=coordinate).transform(pandas_dataset).to_native()["daylight_continuous"]
     native_data = pl.DataFrame({"timestamp": index.to_pydatetime().tolist(), "load": [1.0, 2.0, 3.0]})
     data = native_data.lazy() if lazy else native_data
 
@@ -117,6 +119,8 @@ def test_daylight_features_preserve_polars_backend_and_match_pandas(lazy: bool):
     result = DaylightFeatureAdder(coordinate=coordinate).transform(TimeSeriesDataset(data, timedelta(hours=1)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
     assert result_data.get_column("daylight_continuous").to_list() == pytest.approx(expected.tolist())

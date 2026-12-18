@@ -14,7 +14,6 @@ from datetime import timedelta
 from typing import override
 
 import narwhals as nw
-import pandas as pd
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
@@ -98,14 +97,11 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
         Returns:
             Boolean indicating whether or not there is a flatliner ongoing for the given data.
         """
-        if (
-            isinstance(data.data, pd.DataFrame)
-            and self.load_column in data.data
-            and data.data[self.load_column].isna().all()
-        ):
-            return False
         frame, timestamp_column = into_narwhals_timeseries(data.data)
         load = nw.col(self.load_column)
+        all_null = collect_if_lazy(frame.select(load.is_null().all().alias("all_null")))
+        if all_null.get_column("all_null").to_list()[0]:
+            return False
         valid_load = ~(load.is_null() | load.is_nan().fill_null(value=False))
         timestamp = nw.col(timestamp_column)
         latest_timestamp = nw.when(valid_load).then(timestamp).otherwise(None).max()

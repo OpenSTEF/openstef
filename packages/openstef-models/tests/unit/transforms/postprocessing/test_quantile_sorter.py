@@ -34,7 +34,7 @@ def test_quantile_sorter_transform_enforces_monotonic_ordering():
             "quantile_P50": [1.0, 2.0, 3.0],
             "quantile_P90": [2.0, 3.0, 4.0],
         },
-        index=unsorted_dataset.data.index,
+        index=pd.DatetimeIndex(unsorted_dataset.index.to_list(), name=unsorted_dataset.index.name),
     )
 
     # Act - PostprocessingTransform expects tuple[I, O] where I is input data (unused here)
@@ -42,16 +42,16 @@ def test_quantile_sorter_transform_enforces_monotonic_ordering():
 
     # Assert
     # Check that all rows have the expected sorted values
-    pd.testing.assert_frame_equal(sorted_dataset.quantiles_data, expected_sorted_data)
+    pd.testing.assert_frame_equal(sorted_dataset.to_pandas()[expected_sorted_data.columns], expected_sorted_data)
 
     # Check that sample interval and index are preserved
     assert sorted_dataset.sample_interval == unsorted_dataset.sample_interval
-    pd.testing.assert_index_equal(sorted_dataset.data.index, unsorted_dataset.data.index)
+    assert sorted_dataset.index.to_list() == unsorted_dataset.index.to_list()
 
 
 def test_quantile_sorter_preserves_nonfinite_positions():
     # Arrange
-    index = pd.date_range("2026-01-01", periods=3, tz="UTC", freq="15min")
+    index = pd.date_range("2026-01-01", periods=3, tz="UTC", freq="15min", name="timestamp")
     quantiles = ["quantile_P10", "quantile_P30", "quantile_P50", "quantile_P90"]
     predictions = pd.DataFrame(
         [[8.0, np.nan, 2.0, 4.0], [np.inf, 9.0, -np.inf, 3.0], [np.nan, np.inf, -np.inf, np.nan]],
@@ -69,5 +69,5 @@ def test_quantile_sorter_preserves_nonfinite_positions():
     result = QuantileSorter().transform(dataset)
 
     # Assert
-    pd.testing.assert_frame_equal(result.quantiles_data, expected)
-    pd.testing.assert_frame_equal(dataset.quantiles_data, predictions)
+    pd.testing.assert_frame_equal(result.to_pandas()[quantiles], expected, check_freq=False)
+    pd.testing.assert_frame_equal(dataset.to_pandas()[quantiles], predictions, check_freq=False)

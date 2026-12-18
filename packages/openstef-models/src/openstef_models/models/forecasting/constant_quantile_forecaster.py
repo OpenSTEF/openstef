@@ -10,6 +10,7 @@ quantiles. These models can be used as a simple baseline or naive fallback model
 
 from typing import ClassVar, override
 
+import numpy as np
 import pandas as pd
 from pydantic import Field, PrivateAttr
 
@@ -88,9 +89,12 @@ class ConstantQuantileForecaster(Forecaster, ExplainableForecaster, Contribution
 
     @override
     def fit(self, data: ForecastInputDataset, data_val: ForecastInputDataset | None = None) -> None:
-        if data.target_series.isna().all():
+        target_values = data.target_series.to_numpy()
+        if np.isnan(target_values).all():
             raise InputValidationError("Training data must contain at least one non-NaN value in the target column.")
-        self._quantile_values = {quantile: float(data.target_series.quantile(quantile)) for quantile in self.quantiles}
+        self._quantile_values = {
+            quantile: float(np.nanquantile(target_values, float(quantile))) for quantile in self.quantiles
+        }
 
     @override
     def predict(self, data: ForecastInputDataset) -> ForecastDataset:
@@ -122,6 +126,8 @@ class ConstantQuantileForecaster(Forecaster, ExplainableForecaster, Contribution
     @override
     def predict_contributions(self, data: ForecastInputDataset) -> TimeSeriesDataset:
         """Return uniform contributions."""
-        input_data = data.input_data(start=data.forecast_start)
-        contribs_df = pd.DataFrame(1.0, index=input_data.index, columns=["bias"])
+        contribution_index = pd.DatetimeIndex(data.index.to_list())
+        if data.forecast_start is not None:
+            contribution_index = contribution_index[contribution_index >= pd.Timestamp(data.forecast_start)]
+        contribs_df = pd.DataFrame(1.0, index=contribution_index, columns=["bias"])
         return TimeSeriesDataset(data=contribs_df, sample_interval=data.sample_interval)

@@ -178,14 +178,14 @@ class MedianForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             msg = "This MedianForecaster instance is not fitted yet"
             raise AttributeError(msg)
 
-        if not data.frequency_matches(data.data.index):  # type: ignore
+        if not data.frequency_matches(data.index):
             msg = (
                 f"Input data frequency does not match model frequency ({self.frequency}). "
                 "Please ensure the input data index has the correct frequency set."
             )
             raise ValueError(msg)
 
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
 
         # Check that the input data contains the required lag features
         missing_features = set(self._feature_names) - set(data.feature_names)
@@ -283,7 +283,7 @@ class MedianForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             for feature_name in self._feature_names
         }
 
-        if not data.frequency_matches(data.data.index):  # type: ignore
+        if not data.frequency_matches(data.index):
             msg = (
                 f"Training data frequency does not match model frequency ({self.frequency}). "
                 "Please ensure the training data index has the correct frequency set."
@@ -316,6 +316,6 @@ class MedianForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
     @override
     def predict_contributions(self, data: ForecastInputDataset) -> TimeSeriesDataset:
         """Return uniform contributions since MedianForecaster weights all lag features equally."""
-        input_data = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
         contribs_df = pd.DataFrame(1.0, index=input_data.index, columns=["bias"])
         return TimeSeriesDataset(data=contribs_df, sample_interval=data.sample_interval)

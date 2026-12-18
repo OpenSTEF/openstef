@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
+import narwhals as nw
 import numpy as np
 import pytest
 from pydantic_extra_types.coordinate import Latitude, Longitude
@@ -159,7 +160,7 @@ def test_fit_retains_previous_model_on_insufficient_data(
         include_price=True,
         include_available_at=True,
     )
-    nan_ts.data["load"] = np.nan
+    nan_ts = nan_ts.copy_with(nan_ts.data.with_columns(nw.lit(np.nan).alias("load")))
     nan_dataset = VersionedTimeSeriesDataset([nan_ts])
     rhvts_nan = RestrictedHorizonVersionedTimeSeries(dataset=nan_dataset, horizon=datetime(2024, 5, 26, tzinfo=UTC))
 

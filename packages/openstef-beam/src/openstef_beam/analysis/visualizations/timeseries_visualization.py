@@ -10,10 +10,18 @@ displaying measurements alongside forecast quantiles with capacity limits.
 
 from typing import override
 
+import narwhals as nw
+import pandas as pd
+
 from openstef_beam.analysis.models import AnalysisAggregation, RunName, TargetMetadata, VisualizationOutput
 from openstef_beam.analysis.plots import ForecastTimeSeriesPlotter
 from openstef_beam.analysis.visualizations.base import ReportTuple, VisualizationProvider
 from openstef_beam.evaluation import EvaluationSubsetReport
+from openstef_core.datasets.dataframe import collect_if_lazy
+
+
+def _to_pandas_frame_with_timestamp_index(frame: nw.DataFrame | nw.LazyFrame) -> pd.DataFrame:
+    return collect_if_lazy(frame).to_pandas().set_index("timestamp")
 
 
 class TimeSeriesVisualization(VisualizationProvider):
@@ -110,12 +118,14 @@ class TimeSeriesVisualization(VisualizationProvider):
         )
 
         # Add measurements as the baseline
-        plotter.add_measurements(report.get_measurements())
+        plotter.add_measurements(
+            _to_pandas_frame_with_timestamp_index(report.get_measurements())[report.subset.target_column]
+        )
 
         # Add forecast model with quantile predictions
         plotter.add_model(
             model_name=metadata.run_name,
-            quantiles=report.get_quantile_predictions(),
+            quantiles=_to_pandas_frame_with_timestamp_index(report.get_quantile_predictions()),
         )
 
         # Add capacity limits for context
@@ -135,7 +145,9 @@ class TimeSeriesVisualization(VisualizationProvider):
         first_metadata, first_report = TimeSeriesVisualization._get_first_target_data(reports)
 
         # Add measurements once (shared across all runs)
-        plotter.add_measurements(first_report.get_measurements())
+        plotter.add_measurements(
+            _to_pandas_frame_with_timestamp_index(first_report.get_measurements())[first_report.subset.target_column]
+        )
 
         # Add capacity limits for context
         TimeSeriesVisualization._add_capacity_limits(plotter, first_metadata)
@@ -145,7 +157,7 @@ class TimeSeriesVisualization(VisualizationProvider):
             for _metadata, report in run_reports:
                 plotter.add_model(
                     model_name=run_name,
-                    quantiles=report.get_quantile_predictions(),
+                    quantiles=_to_pandas_frame_with_timestamp_index(report.get_quantile_predictions()),
                 )
 
         figure = plotter.plot(title="Forecast Time Series Comparison")

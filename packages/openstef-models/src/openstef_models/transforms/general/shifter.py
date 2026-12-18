@@ -12,11 +12,14 @@ by shifting and linearly interpolating back onto the original time grid.
 from datetime import timedelta
 from typing import Any, override
 
+import narwhals as nw
 import numpy as np
+import pandas as pd
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
 
@@ -101,13 +104,19 @@ class Shifter(BaseConfig, TimeSeriesTransform):
             return data
 
         features = self.selection.resolve(data.feature_names)
-        transformed_data = data.data.copy()
+        if not features:
+            return data
 
-        original_index = data.index
+        projection = collect_if_lazy(
+            data.data.select(nw.col(data.index_name), *(nw.col(feature) for feature in features))
+        )
+        original_index = pd.DatetimeIndex(projection.get_column(data.index_name).to_list(), name=data.index_name)
+        feature_data = pd.DataFrame(
+            {feature: projection.get_column(feature).to_list() for feature in features},
+            index=original_index,
+        )
         shifted_index = original_index - self._shift
         combined_index = original_index.union(shifted_index)
-
-        feature_data = transformed_data[features]
 
         # Place values on the shifted time axis, interpolate back onto the original grid
         shifted_df = feature_data.set_axis(shifted_index)
@@ -121,9 +130,8 @@ class Shifter(BaseConfig, TimeSeriesTransform):
         nan_mask_shifted = feature_data.isna().set_axis(shifted_index)
         realigned[nan_mask_shifted.reindex(original_index, method="nearest")] = np.nan
 
-        transformed_data[features] = realigned
-
-        return data.copy_with(data=transformed_data, is_sorted=True)
+        shifted_features = {feature: realigned[feature].to_list() for feature in features}
+        return data.copy_with(data=hstack_columns(data.data, shifted_features), is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

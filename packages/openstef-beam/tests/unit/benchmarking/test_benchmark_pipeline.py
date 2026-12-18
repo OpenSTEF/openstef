@@ -73,10 +73,10 @@ def test_datasets(test_targets: list[BenchmarkTarget]) -> tuple[VersionedTimeSer
     measurements = VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": timestamps,
                 "value": range(len(timestamps)),
                 "available_at": timestamps,  # Make available immediately for simplicity
-            },
-            index=timestamps,
+            }
         ),
         sample_interval=sample_interval,
     )
@@ -85,11 +85,11 @@ def test_datasets(test_targets: list[BenchmarkTarget]) -> tuple[VersionedTimeSer
     predictors = VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": timestamps,
                 "feature1": range(len(timestamps)),
                 "feature2": range(len(timestamps), 2 * len(timestamps)),
                 "available_at": timestamps,  # Make available immediately for simplicity
-            },
-            index=timestamps,
+            }
         ),
         sample_interval=sample_interval,
     )

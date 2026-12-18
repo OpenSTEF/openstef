@@ -12,14 +12,15 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import timedelta
 
-import pandas as pd
+import narwhals as nw
+from narwhals.typing import IntoSeries
 
-from openstef_core.datasets.dataframe import DataFrameType, frame_columns, into_narwhals
+from openstef_core.datasets.dataframe import FrameInputType, frame_columns, into_narwhals
 from openstef_core.datasets.mixins import TimeSeriesMixin
 from openstef_core.exceptions import InvalidColumnTypeError, MissingColumnsError, TimeSeriesValidationError
 
 
-def validate_required_columns(df: DataFrameType, required_columns: Sequence[str]) -> None:
+def validate_required_columns(df: FrameInputType, required_columns: Sequence[str]) -> None:
     """Check if the dataset contains all required columns.
 
     Validates that the dataset includes all specified required columns,
@@ -109,35 +110,52 @@ def validate_same_sample_intervals(datasets: Iterable[TimeSeriesMixin]) -> timed
     return sample_intervals.pop()
 
 
-def validate_datetime_column(series: pd.Series, column_name: str | None = None) -> None:
-    """Validate that a pandas Series is of datetime type.
+def _column_dtype_and_name(
+    series: IntoSeries | nw.dtypes.DType,
+    column_name: str | None,
+) -> tuple[nw.dtypes.DType, str | None]:
+    if isinstance(series, nw.dtypes.DType):
+        return series, column_name
+    narwhals_series = nw.from_native(series, series_only=True)
+    name = narwhals_series.name
+    return narwhals_series.dtype, name if isinstance(name, str) and name else column_name
+
+
+def validate_datetime_column(series: IntoSeries | nw.dtypes.DType, column_name: str | None = None) -> None:
+    """Validate that a series has a datetime dtype.
 
     Args:
-        series: The pandas Series to validate.
+        series: The series or schema dtype to validate.
         column_name: Name of the column being validated (for error messages).
 
     Raises:
         InvalidColumnTypeError: If the series is not of datetime type.
     """
-    if not pd.api.types.is_datetime64_any_dtype(series):
+    dtype, name = _column_dtype_and_name(series, column_name)
+    if not isinstance(dtype, nw.Datetime):
         raise InvalidColumnTypeError(
-            str(series.name or column_name), expected_type="datetime", actual_type=str(series.dtype)
+            str(name),
+            expected_type="datetime",
+            actual_type=str(dtype),
         )
 
 
-def validate_timedelta_column(series: pd.Series, column_name: str | None = None) -> None:
-    """Validate that a pandas Series is of timedelta type.
+def validate_timedelta_column(series: IntoSeries | nw.dtypes.DType, column_name: str | None = None) -> None:
+    """Validate that a series has a timedelta dtype.
 
     Args:
-        series: The pandas Series to validate.
+        series: The series or schema dtype to validate.
         column_name: Name of the column being validated (for error messages).
 
     Raises:
         InvalidColumnTypeError: If the series is not of datetime type.
     """
-    if not pd.api.types.is_timedelta64_dtype(series):
+    dtype, name = _column_dtype_and_name(series, column_name)
+    if not isinstance(dtype, nw.Duration):
         raise InvalidColumnTypeError(
-            str(series.name or column_name), expected_type="timedelta", actual_type=str(series.dtype)
+            str(name),
+            expected_type="timedelta",
+            actual_type=str(dtype),
         )
 
 

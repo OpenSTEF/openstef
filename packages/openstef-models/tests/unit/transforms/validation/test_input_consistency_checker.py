@@ -34,7 +34,7 @@ def test_transform_successful_case(base_dataset: TimeSeriesDataset):
     result = checker.transform(base_dataset)
 
     # Assert
-    pd.testing.assert_frame_equal(result.data, base_dataset.data)
+    pd.testing.assert_frame_equal(result.to_pandas(), base_dataset.to_pandas())
 
 
 def test_transform_missing_column_raises_error(base_dataset: TimeSeriesDataset):
@@ -68,7 +68,7 @@ def test_transform_extra_column_logs_warning(caplog: LogCaptureFixture, base_dat
     # Assert
     assert "Input data contains extra columns not seen during fitting: {'temperature'}" in caplog.text
     # Should still return the data but with extra columns removed
-    assert list(result.data.columns) == ["load", "windspeed"]
+    assert result.feature_names == ["load", "windspeed"]
 
 
 def test_transform_not_fitted_raises_error(base_dataset: TimeSeriesDataset):

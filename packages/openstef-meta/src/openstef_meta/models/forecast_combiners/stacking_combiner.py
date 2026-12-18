@@ -15,7 +15,7 @@ import pandas as pd
 from pydantic import Field, PrivateAttr
 
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset, TimeSeriesDataset
-from openstef_core.datasets.validated_datasets import EnsembleForecastDataset
+from openstef_core.datasets.validated_datasets import ENSEMBLE_COLUMN_SEP, EnsembleForecastDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.mixins.predictor import HyperParams
 from openstef_core.types import Quantile
@@ -104,7 +104,9 @@ class StackingCombiner(ForecastCombiner):
             raise NotFittedError(self.__class__.__name__)
 
         predictions = [
-            self._models[q].predict(data=self._prepare_input(data, q, additional_features, join="left")).data
+            self._models[q]
+            .predict(data=self._prepare_input(data, q, additional_features, join="left"))
+            .to_pandas()
             for q in self.quantiles
         ]
         return ForecastDataset(data=pd.concat(predictions, axis=1), sample_interval=data.sample_interval)
@@ -121,14 +123,18 @@ class StackingCombiner(ForecastCombiner):
             if not isinstance(model, ContributionsMixin):
                 msg = f"Model {type(model).__name__} does not support predict_contributions."
                 raise NotImplementedError(msg)
-            frames.append(
-                model.predict_contributions(data=self._prepare_input(data, q, additional_features, join="left")).data
-            )
+            contributions_frame = model.predict_contributions(
+                data=self._prepare_input(data, q, additional_features, join="left")
+            ).to_pandas()
+            contributions_frame.columns = [
+                f"{column}{ENSEMBLE_COLUMN_SEP}{q.format()}" for column in contributions_frame.columns
+            ]
+            frames.append(contributions_frame)
 
         contributions = pd.concat(frames, axis=1)
         target_series = data.target_series
         if target_series is not None:
-            contributions[data.target_column] = target_series
+            contributions[data.target_column] = target_series.to_numpy()
         return TimeSeriesDataset(data=contributions, sample_interval=data.sample_interval)
 
     @property

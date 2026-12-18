@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: MPL-2.0
 
 from datetime import datetime, timedelta
+from typing import Literal
 
+import narwhals as nw
 import numpy as np
-import pandas as pd
 import pytest
 
 from openstef_beam.evaluation.evaluation_helper import (
@@ -16,6 +17,7 @@ from openstef_beam.evaluation.models import Filtering
 from openstef_core.types import AvailableAt, LeadTime, Quantile
 
 
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
 @pytest.mark.parametrize(
     ("reference_filtering", "forecast_time", "expected"),
     [
@@ -34,18 +36,32 @@ from openstef_core.types import AvailableAt, LeadTime, Quantile
     ],
 )
 def test_rolling_quantile_reference_forecast_returns_context_quantile_at_cutoff(
-    reference_filtering: Filtering, forecast_time: str, expected: float
+    reference_filtering: Filtering,
+    forecast_time: str,
+    expected: float,
+    backend: Literal["pandas", "polars"],
 ) -> None:
     # Arrange: hourly values equal to the hours since the start, with 2025-05-02 03:00 missing
-    measurement_index = pd.date_range(datetime.fromisoformat("2025-05-01T00:00:00"), periods=49, freq="1h")
-    measurements = pd.Series(np.arange(49, dtype=float), index=measurement_index).drop(
-        datetime.fromisoformat("2025-05-02T03:00:00")
+    measurement_timestamps = [datetime.fromisoformat("2025-05-01T00:00:00") + timedelta(hours=hour) for hour in range(49)]
+    missing_timestamp = datetime.fromisoformat("2025-05-02T03:00:00")
+    included = [timestamp != missing_timestamp for timestamp in measurement_timestamps]
+    measurements = nw.from_native(
+        nw.from_dict(
+            {
+                "timestamp": [
+                    timestamp for timestamp, include in zip(measurement_timestamps, included, strict=True) if include
+                ],
+                "load": [float(hour) for hour, include in enumerate(included) if include],
+            },
+            backend=backend,
+        )
     )
+    index = nw.new_series("timestamp", [datetime.fromisoformat(forecast_time)], backend=backend)
 
     # Act
     reference = rolling_quantile_reference_forecast(
         measurements=measurements,
-        index=pd.DatetimeIndex([datetime.fromisoformat(forecast_time)]),
+        index=index,
         sample_interval=timedelta(hours=1),
         quantiles=[Quantile(0.5)],
         reference_filtering=reference_filtering,

@@ -6,6 +6,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -59,11 +60,11 @@ def test_standard_scaler_basic():
 
     # Assert
     assert result.sample_interval == dataset.sample_interval
-    assert list(result.data.columns) == ["load"]
+    assert result.feature_names == ["load"]
     # StandardScaler: (x - mean) / std where std uses ddof=1 (sample std)
     # mean=10, std=10, so: 0->-1.0, 10->0.0, 20->1.0 scaled by sqrt(3/2)
     expected = [-1.224744871391589, 0.0, 1.224744871391589]
-    assert np.allclose(result.data["load"].tolist(), expected)
+    assert np.allclose(result.to_native()["load"].to_numpy(), expected)
 
 
 def test_minmax_scaler_basic():
@@ -83,7 +84,7 @@ def test_minmax_scaler_basic():
     # Assert
     # MinMaxScaler: (x - min) / (max - min) = (x - 10) / 20  # noqa: ERA001
     expected = [0.0, 0.5, 1.0]
-    assert np.allclose(result.data["load"].tolist(), expected)
+    assert np.allclose(result.to_native()["load"].to_numpy(), expected)
 
 
 def test_fit_on_one_dataset_transform_another():
@@ -110,7 +111,7 @@ def test_fit_on_one_dataset_transform_another():
     # Assert
     # Scaling based on training data: (x - 0) / (100 - 0) = x / 100
     expected = [0.5, 1.5]  # 50->0.5, 150->1.5 (can exceed [0,1] for new data)
-    assert np.allclose(result.data["load"].tolist(), expected)
+    assert np.allclose(result.to_native()["load"].to_numpy(), expected)
 
 
 def test_multiple_columns(sample_dataset: TimeSeriesDataset):
@@ -123,11 +124,39 @@ def test_multiple_columns(sample_dataset: TimeSeriesDataset):
     result = scaler.transform(sample_dataset)
 
     # Assert
-    assert set(result.data.columns) == {"load", "temperature"}
+    assert set(result.feature_names) == {"load", "temperature"}
 
     # Each column scaled independently: [0,50,100] -> [0,0.5,1], [10,20,30] -> [0,0.5,1]
-    assert np.allclose(result.data["load"].tolist(), [0.0, 0.5, 1.0])
-    assert np.allclose(result.data["temperature"].tolist(), [0.0, 0.5, 1.0])
+    native_result = result.to_native()
+    assert np.allclose(native_result["load"].to_numpy(), [0.0, 0.5, 1.0])
+    assert np.allclose(native_result["temperature"].to_numpy(), [0.0, 0.5, 1.0])
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_standard_scaler_does_not_amplify_near_constant_features(backend: str):
+    # Arrange
+    timestamps = pd.date_range("2024-02-01", periods=3, freq="h")
+    training_values = [0.8660254037844387, 0.8660254037844386, 0.8660254037844387]
+    future_values = [0.5]
+    if backend == "pandas":
+        training_data = pd.DataFrame({"month_sine": training_values}, index=timestamps)
+        future_data = pd.DataFrame({"month_sine": future_values}, index=timestamps[-1:] + pd.Timedelta(hours=1))
+    else:
+        training_data = pl.DataFrame({"timestamp": timestamps.to_list(), "month_sine": training_values})
+        future_data = pl.DataFrame(
+            {"timestamp": (timestamps[-1:] + pd.Timedelta(hours=1)).to_list(), "month_sine": future_values}
+        )
+    training_dataset = TimeSeriesDataset(training_data, sample_interval=timedelta(hours=1))
+    future_dataset = TimeSeriesDataset(future_data, sample_interval=timedelta(hours=1))
+    scaler = Scaler(method="standard")
+
+    # Act
+    scaler.fit(training_dataset)
+    result = scaler.transform(future_dataset).to_native()
+
+    # Assert
+    expected = future_values[0] - np.mean(training_values)
+    assert np.allclose(result["month_sine"].to_numpy(), [expected], rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize("method", ["min-max", "max-abs", "standard", "robust"])
@@ -139,7 +168,7 @@ def test_scaler_preserves_polars_backend_and_matches_pandas(method: str, lazy: b
     pandas_dataset = TimeSeriesDataset(pd.DataFrame(values, index=timestamps), timedelta(hours=1))
     pandas_scaler = Scaler(method=method)
     pandas_scaler.fit(pandas_dataset)
-    expected = pandas_scaler.transform(pandas_dataset).data
+    expected = pandas_scaler.transform(pandas_dataset).to_native()
     native_data = pl.DataFrame({"timestamp": timestamps.to_list(), **values})
     data = native_data.lazy() if lazy else native_data
     scaler = Scaler(method=method)
@@ -149,7 +178,9 @@ def test_scaler_preserves_polars_backend_and_matches_pandas(method: str, lazy: b
     result = scaler.transform(TimeSeriesDataset(data, timedelta(hours=1)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
-    for column in expected.columns:
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    for column in pandas_dataset.feature_names:
         np.testing.assert_allclose(result_data.get_column(column).to_numpy(), expected[column].to_numpy())

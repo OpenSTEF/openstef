@@ -37,9 +37,10 @@ def test_conformalized_calibrator_applies_reference_tail_corrections() -> None:
     calibrator.fit(calibration)
     result = calibrator.transform(forecast)
 
-    np.testing.assert_allclose(result.data["quantile_P10"], [1.0, 1.0])
-    np.testing.assert_allclose(result.data["quantile_P50"], [5.0, 5.0])
-    np.testing.assert_allclose(result.data["quantile_P90"], [20.0, 20.0])
+    native_result = result.to_native()
+    np.testing.assert_allclose(native_result["quantile_P10"], [1.0, 1.0])
+    np.testing.assert_allclose(native_result["quantile_P50"], [5.0, 5.0])
+    np.testing.assert_allclose(native_result["quantile_P90"], [20.0, 20.0])
 
 
 def test_conformalized_calibrator_can_calibrate_the_median_when_enabled() -> None:
@@ -56,7 +57,7 @@ def test_conformalized_calibrator_can_calibrate_the_median_when_enabled() -> Non
     calibrator.fit(calibration)
     result = calibrator.transform(forecast)
 
-    np.testing.assert_allclose(result.data["quantile_P50"], [5.0])
+    np.testing.assert_allclose(result.to_native()["quantile_P50"], [5.0])
 
 
 def test_conformalized_calibrator_skips_short_calibration_windows() -> None:
@@ -73,8 +74,9 @@ def test_conformalized_calibrator_skips_short_calibration_windows() -> None:
     calibrator.fit(calibration)
     result = calibrator.transform(forecast)
 
-    np.testing.assert_allclose(result.data["quantile_P10"], [0.0])
-    np.testing.assert_allclose(result.data["quantile_P90"], [10.0])
+    native_result = result.to_native()
+    np.testing.assert_allclose(native_result["quantile_P10"], [0.0])
+    np.testing.assert_allclose(native_result["quantile_P90"], [10.0])
 
 
 def test_conformalized_calibrator_skips_only_sparse_quantiles(caplog: pytest.LogCaptureFixture) -> None:
@@ -97,8 +99,9 @@ def test_conformalized_calibrator_skips_only_sparse_quantiles(caplog: pytest.Log
     calibrator.fit(calibration)
     result = calibrator.transform(forecast)
 
-    np.testing.assert_allclose(result.data["quantile_P10"], [0.0])
-    np.testing.assert_allclose(result.data["quantile_P90"], [20.0])
+    native_result = result.to_native()
+    np.testing.assert_allclose(native_result["quantile_P10"], [0.0])
+    np.testing.assert_allclose(native_result["quantile_P90"], [20.0])
     assert "Skipping calibration for quantile quantile_P10" in caplog.text
 
 
@@ -121,7 +124,7 @@ def test_conformalized_calibrator_skips_quantiles_missing_from_data() -> None:
     calibrator.fit(calibration)
     result = calibrator.transform(calibration)
 
-    np.testing.assert_allclose(result.data["quantile_P90"], [20.0, 20.0])
+    np.testing.assert_allclose(result.to_native()["quantile_P90"], [20.0, 20.0])
 
 
 def test_conformalized_calibrator_does_not_sort_quantiles() -> None:
@@ -138,4 +141,5 @@ def test_conformalized_calibrator_does_not_sort_quantiles() -> None:
     calibrator.fit(calibration)
     result = calibrator.transform(forecast)
 
-    np.testing.assert_allclose(result.data.filter(like="quantile_").to_numpy(), [[5.0, 0.0, 5.0]])
+    native_result = result.to_native()
+    np.testing.assert_allclose(native_result.filter(like="quantile_").to_numpy(), [[5.0, 0.0, 5.0]])

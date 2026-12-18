@@ -24,9 +24,8 @@ def config() -> FlatlinerForecaster:
 def test_predict_returns_zeros(config: FlatlinerForecaster, sample_forecast_input_dataset: ForecastInputDataset):
     forecaster = config
     result = forecaster.predict(sample_forecast_input_dataset)
-    assert isinstance(result.data, pd.DataFrame)
-    assert (result.data == 0.0).all().all()
-    assert set(result.data.columns) == {q.format() for q in config.quantiles}
+    assert result.to_native()[result.feature_names].eq(0.0).all().all()
+    assert set(result.feature_names) == {q.format() for q in config.quantiles}
 
 
 def test_is_fitted_always_true(config: FlatlinerForecaster):
@@ -63,9 +62,8 @@ def test_predict_returns_median_when_predict_median_is_true(sample_forecast_inpu
     # Assert
     expected_median = sample_forecast_input_dataset.target_series.median()
     assert forecaster.is_fitted
-    assert isinstance(result.data, pd.DataFrame)
-    assert (result.data == expected_median).all().all()
-    assert set(result.data.columns) == {q.format() for q in forecaster.quantiles}
+    assert result.to_native()[result.feature_names].eq(expected_median).all().all()
+    assert set(result.feature_names) == {q.format() for q in forecaster.quantiles}
 
 
 @pytest.mark.parametrize(
@@ -98,7 +96,23 @@ def test_predict_returns_recent_median_when_median_window_is_set(
     result = forecaster.predict(data)
 
     # Assert
-    assert (result.data == expected_median).all().all()
+    assert result.to_native()[result.feature_names].eq(expected_median).all().all()
+
+
+def test_flatliner_predict_contributions_uses_canonical_input(
+    sample_forecast_input_dataset: ForecastInputDataset,
+):
+    # Arrange
+    forecaster = FlatlinerForecaster(horizons=[LeadTime(timedelta(hours=1))])
+
+    # Act
+    contributions = forecaster.predict_contributions(sample_forecast_input_dataset)
+
+    # Assert
+    input_index = pd.DatetimeIndex(sample_forecast_input_dataset.index.to_list())
+    expected_index = input_index[input_index >= pd.Timestamp(sample_forecast_input_dataset.forecast_start)]
+    assert contributions.index.to_list() == expected_index.to_list()
+    assert contributions.to_native()["bias"].eq(0.0).all()
 
 
 def test_flatliner_workflow_uses_threshold_for_median_window() -> None:

@@ -12,12 +12,14 @@ import logging
 from datetime import datetime
 from typing import cast, override
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field, PrivateAttr
 from scipy import stats
 
 from openstef_core.datasets import ForecastDataset
+from openstef_core.datasets.dataframe import into_narwhals
 from openstef_core.exceptions import NotFittedError
 from openstef_core.mixins import Transform
 from openstef_core.types import LeadTime, Quantile
@@ -120,7 +122,10 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
         for horizon in data.horizons or [LeadTime.from_string("PT0H")]:
             horizon_data = data.select_horizon(horizon)
             # Compute hourly standard deviation for each horizon
-            errors = not_none(horizon_data.target_series) - horizon_data.median_series
+            errors = pd.Series(
+                not_none(horizon_data.target_series).to_numpy() - horizon_data.median_series.to_numpy(),
+                index=pd.DatetimeIndex(horizon_data.index.to_list()),
+            )
             # Group by hour and compute std
             hourly_std = errors.pipe(_calculate_hourly_std)
             if hourly_std.isna().any():
@@ -157,11 +162,15 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
 
         # Single horizon: direct lookup by hour
         if len(horizons) == 1:
-            return _apply_hourly_stdev(index=forecast.index, stdev_pivot=self._standard_deviation, horizon=horizons[0])
+            return _apply_hourly_stdev(
+                index=pd.DatetimeIndex(forecast.index.to_list()),
+                stdev_pivot=self._standard_deviation,
+                horizon=horizons[0],
+            )
 
         # Multi-horizon: interpolate between near and far
         return _apply_interpolated_stdev(
-            index=forecast.index,
+            index=pd.DatetimeIndex(forecast.index.to_list()),
             forecast_start=forecast.forecast_start,
             stdev_pivot=self._standard_deviation,
             horizon_near=min(horizons),
@@ -173,11 +182,18 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
         forecast: ForecastDataset, stdev_series: pd.Series, quantiles: list[Quantile]
     ) -> ForecastDataset:
         # quantile = median + z_score * std (normal distribution assumption)
-        data = forecast.data.copy(deep=False)
-        for quantile in quantiles:
-            data[quantile.format()] = forecast.median_series + stats.norm.ppf(quantile) * stdev_series
-
-        return forecast._copy_with_data(data=data)  # noqa: SLF001 - safe - invariant preserved
+        frame = into_narwhals(forecast.data)
+        median_values = forecast.median_series.to_numpy()
+        standard_deviation_values = stdev_series.to_numpy()
+        quantile_series = [
+            nw.new_series(
+                quantile.format(),
+                median_values + stats.norm.ppf(quantile) * standard_deviation_values,
+                backend=frame.implementation,
+            )
+            for quantile in quantiles
+        ]
+        return forecast._copy_with_data(data=frame.with_columns(quantile_series))  # noqa: SLF001 - invariant preserved
 
     @override
     def transform(self, data: ForecastDataset) -> ForecastDataset:
@@ -192,7 +208,9 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
 
         # Add standard deviation column
         stdev_column = data.standard_deviation_column
-        data = data.pipe_pandas(lambda df: df.assign(**{stdev_column: stdev_series}))
+        frame = into_narwhals(data.data)
+        standard_deviation = nw.new_series(stdev_column, stdev_series.to_numpy(), backend=frame.implementation)
+        data = data._copy_with_data(data=frame.with_columns(standard_deviation))  # noqa: SLF001 - invariant preserved
 
         # Add quantiles based on standard deviation
         if self.add_quantiles_from_std:

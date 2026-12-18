@@ -11,11 +11,13 @@ regression to ensure predicted quantiles match observed quantile levels.
 import logging
 from typing import Literal, override
 
+import narwhals as nw
 import numpy as np
 from pydantic import BaseModel, Field, PrivateAttr
 from sklearn.isotonic import IsotonicRegression
 
 from openstef_core.datasets import ForecastDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.exceptions import NotFittedError
 from openstef_core.mixins import Transform
 from openstef_core.types import Quantile
@@ -139,7 +141,7 @@ class IsotonicQuantileCalibrator(BaseModel, Transform[ForecastDataset, ForecastD
                 raise ValueError(missing_column_message)
 
             # Get predictions and actuals
-            predictions = data.data[column_name].to_numpy()
+            predictions = collect_if_lazy(data.data.select(column_name)).get_column(column_name).to_numpy()
             actuals = data.target_series.to_numpy()
 
             # Remove NaN values (required for IsotonicRegression)
@@ -217,13 +219,21 @@ class IsotonicQuantileCalibrator(BaseModel, Transform[ForecastDataset, ForecastD
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        # Apply calibration to each quantile
-        predictions = data.data.copy(deep=False)
-        for column_name, calibrator in self._calibrators.items():
-            if column_name in predictions.columns:
-                predictions[column_name] = calibrator.predict(predictions[column_name].to_numpy())
+        frame = data.data
+        columns = [column for column in self._calibrators if column in frame.columns]
+        if not columns:
+            return data
 
-        return data._copy_with_data(data=predictions)  # noqa: SLF001 - safe - invariant preserved
+        prediction_frame = collect_if_lazy(frame.select(columns))
+        calibrated = [
+            nw.new_series(
+                column,
+                self._calibrators[column].predict(prediction_frame.get_column(column).to_numpy()),
+                backend=frame.implementation,
+            )
+            for column in columns
+        ]
+        return data._copy_with_data(data=frame.with_columns(calibrated))  # noqa: SLF001 - safe - invariant preserved
 
 
 __all__ = ["IsotonicQuantileCalibrator"]

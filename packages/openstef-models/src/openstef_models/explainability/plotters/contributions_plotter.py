@@ -46,9 +46,10 @@ class ContributionsPlotter:
         Returns:
             Plotly Figure with a diverging heatmap centered at zero (and optional prediction line).
         """
-        bias = contributions.data[bias_column] if bias_column in contributions.data.columns else None
-        cols_to_drop = [c for c in [target_column, bias_column] if c in contributions.data.columns]
-        df = contributions.data.drop(columns=cols_to_drop)
+        native_data = contributions.to_pandas()
+        bias = native_data[bias_column] if bias_column in native_data.columns else None
+        cols_to_drop = [c for c in [target_column, bias_column] if c in native_data.columns]
+        df = native_data.drop(columns=cols_to_drop)
         ranked: list[str] = cast("list[str]", df.abs().mean().sort_values(ascending=False).head(top_n).index.tolist())
 
         # Most-important feature at top of Y-axis
@@ -116,9 +117,10 @@ class ContributionsPlotter:
         Returns:
             Plotly Figure with waterfall chart.
         """
-        bias = contributions.data[bias_column] if bias_column in contributions.data.columns else None
-        cols_to_drop = [c for c in [target_column, bias_column] if c in contributions.data.columns]
-        df = contributions.data.drop(columns=cols_to_drop)
+        native_data = contributions.to_pandas()
+        bias = native_data[bias_column] if bias_column in native_data.columns else None
+        cols_to_drop = [c for c in [target_column, bias_column] if c in native_data.columns]
+        df = native_data.drop(columns=cols_to_drop)
         row = df.iloc[timestep]
         base_value = float(bias.iloc[timestep]) if bias is not None else 0.0
 
@@ -146,7 +148,7 @@ class ContributionsPlotter:
         values.append(base_value + float(row.sum()))
         measures.append("total")
 
-        timestamp = contributions.data.index[timestep]
+        timestamp = df.index[timestep]
         return go.Figure(
             go.Waterfall(
                 x=names,
@@ -187,8 +189,9 @@ class ContributionsPlotter:
         Returns:
             Plotly Figure with horizontal bar chart.
         """
-        cols_to_drop = [c for c in [target_column, bias_column] if c in contributions.data.columns]
-        df = contributions.data.drop(columns=cols_to_drop)
+        native_data = contributions.to_pandas()
+        cols_to_drop = [c for c in [target_column, bias_column] if c in native_data.columns]
+        df = native_data.drop(columns=cols_to_drop)
         mean_abs: pd.Series = df.abs().mean().sort_values(ascending=False).head(top_n)
 
         # Reverse for plotly (bottom-to-top rendering)

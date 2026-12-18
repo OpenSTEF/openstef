@@ -7,6 +7,7 @@ import logging.handlers
 from datetime import datetime, timedelta
 from typing import cast
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -84,7 +85,7 @@ def test_basic_imputation_works_simple_strategies(sample_dataset: TimeSeriesData
 
     # Assert
     # Non-trailing NaN values should be imputed
-    assert not result.data.isna().any().any()
+    assert not result.to_native().isna().any().any()
 
 
 def test_constant_imputation_uses_fill_value():
@@ -103,7 +104,8 @@ def test_constant_imputation_uses_fill_value():
 
     # Assert
     # The middle NaN should be replaced with fill_value
-    assert result.data.loc[result.data.index[1], "radiation"] == 999.0
+    native_result = result.to_native()
+    assert native_result.loc[native_result.index[1], "radiation"] == 999.0
 
 
 def test_custom_missing_value_placeholder():
@@ -122,8 +124,9 @@ def test_custom_missing_value_placeholder():
 
     # Assert
     # Custom missing values should be imputed
-    assert not (result.data == -999.0).any().any()
-    assert not result.data.isna().any().any()
+    native_result = result.to_native()
+    assert not (native_result == -999.0).any().any()
+    assert not native_result.isna().any().any()
 
 
 @pytest.mark.parametrize(
@@ -154,6 +157,7 @@ def test_trailing_null_preservation(
     # Act
     transform.fit(dataset)
     result = transform.transform(dataset)
+    native_result = result.to_native()
 
     # Assert
     assert len(result.data) == expected_rows
@@ -162,11 +166,11 @@ def test_trailing_null_preservation(
     for col in selection.resolve(result.feature_names):
         if col == "radiation":
             # Radiation: [100, 110, 120, NaN] - trailing NaN should remain
-            assert pd.isna(result.data.loc[result.data.index[-1], col])
+            assert pd.isna(native_result.loc[native_result.index[-1], col])
         elif col == "wind_speed":
             # Wind_speed: [5, NaN, 7, 8] - middle NaN imputed, no trailing NaN
-            assert not pd.isna(result.data.loc[result.data.index[1], col])  # Middle imputed
-            assert not pd.isna(result.data.loc[result.data.index[-1], col])  # No trailing NaN
+            assert not pd.isna(native_result.loc[native_result.index[1], col])  # Middle imputed
+            assert not pd.isna(native_result.loc[native_result.index[-1], col])  # No trailing NaN
 
 
 def test_empty_columns_raise_error():
@@ -213,10 +217,11 @@ def test_remove_empty_then_impute_workflow():
 
     # Assert
     # Empty column should be removed
-    assert "empty_feature" not in result.data.columns
-    assert set(result.data.columns) == {"radiation", "temperature"}
+    native_result = result.to_pandas()
+    assert "empty_feature" not in native_result.columns
+    assert set(native_result.columns) == {"radiation", "temperature"}
     # Remaining NaNs should be imputed
-    assert not result.data.isna().any().any()
+    assert not native_result.isna().any().any()
 
 
 def test_transform_not_fitted_error():
@@ -245,7 +250,7 @@ def test_no_missing_values_data_preservation():
         index=pd.date_range(datetime.fromisoformat("2025-01-01T00:00:00"), periods=3, freq="1h"),
     )
     dataset = TimeSeriesDataset(data, timedelta(hours=1))
-    original_data = dataset.data.copy()
+    original_data = dataset.to_native()
     transform = Imputer(imputation_strategy="mean")
 
     # Act
@@ -254,7 +259,7 @@ def test_no_missing_values_data_preservation():
 
     # Assert
     # Data should be identical to original
-    pd.testing.assert_frame_equal(result.data, original_data)
+    pd.testing.assert_frame_equal(result.to_native(), original_data)
     # Sample interval should be preserved
     assert result.sample_interval == dataset.sample_interval
 
@@ -304,7 +309,7 @@ def test_iterative_imputation_works(
 
     # Assert
     # Non-trailing NaN values should be imputed
-    assert not result.data.isna().any().any()
+    assert not result.to_native().isna().any().any()
 
 
 def test_iterative_imputer_linear_relations(correlated_dataset: TimeSeriesDataset):
@@ -326,14 +331,16 @@ def test_iterative_imputer_linear_relations(correlated_dataset: TimeSeriesDatase
     result = transform.transform(correlated_dataset)
 
     # Assert
-    imputed_value_temperature = cast(float, result.data.loc[result.data.index[3], "temperature"])
+    native_result = result.to_native()
+    native_dataset = correlated_dataset.to_native()
+    imputed_value_temperature = cast(float, native_result.loc[native_result.index[3], "temperature"])
     expected_value_temperature = (
-        cast(float, correlated_dataset.data.loc[correlated_dataset.data.index[3], "radiation"]) * 2
+        cast(float, native_dataset.loc[native_dataset.index[3], "radiation"]) * 2
     )
 
-    imputed_value_radiation = cast(float, result.data.loc[result.data.index[1], "radiation"])
+    imputed_value_radiation = cast(float, native_result.loc[native_result.index[1], "radiation"])
     expected_value_radiation = (
-        cast(float, correlated_dataset.data.loc[correlated_dataset.data.index[1], "temperature"]) / 2
+        cast(float, native_dataset.loc[native_dataset.index[1], "temperature"]) / 2
     )
 
     # Allow for tolerance
@@ -390,9 +397,10 @@ def test_iterative_imputer_only_one_feature():
 
     # The first NaN should be imputed using the median strategy
     expected_median = 110.0  # Median of [100.0, 120.0]
-    assert result.data.loc[result.data.index[1], "radiation"] == expected_median
+    native_result = result.to_native()
+    assert native_result.loc[native_result.index[1], "radiation"] == expected_median
     # The last NaN is a trailing NaN and should be preserved
-    assert pd.isna(result.data.loc[result.data.index[3], "radiation"])
+    assert pd.isna(native_result.loc[native_result.index[3], "radiation"])
 
 
 @pytest.mark.parametrize("strategy", ["mean", "median", "most_frequent", "constant"])
@@ -405,7 +413,7 @@ def test_simple_imputer_preserves_polars_backend_and_matches_pandas(strategy: Im
     options = {"fill_value": 99.0} if strategy == "constant" else {}
     pandas_imputer = Imputer(imputation_strategy=strategy, **options)
     pandas_imputer.fit(pandas_dataset)
-    expected = pandas_imputer.transform(pandas_dataset).data
+    expected = pandas_imputer.transform(pandas_dataset).to_native()
     native_data = pl.DataFrame(
         {"timestamp": timestamps.to_list(), "radiation": [1.0, None, 3.0, None], "temperature": values["temperature"]}
     )
@@ -418,9 +426,11 @@ def test_simple_imputer_preserves_polars_backend_and_matches_pandas(strategy: Im
     result = imputer.transform(dataset)
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
-    for column in expected.columns:
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    for column in pandas_dataset.feature_names:
         np.testing.assert_allclose(result_data.get_column(column).to_numpy(), expected[column].to_numpy(), equal_nan=True)
 
 
@@ -453,11 +463,59 @@ def test_lazy_mean_imputer_batches_statistics_and_preserves_all_missing_fallback
     result = imputer.transform(transform_dataset)
 
     # Assert
-    assert collect_calls == 3
-    assert isinstance(result.data, pl.LazyFrame)
-    result_data = result.data.collect()
+    assert collect_calls == 2
+    assert isinstance(result.data, nw.LazyFrame)
+    result_data = result.to_native(collect=True)
     assert result_data.get_column("radiation").to_list() == [20.0, None, None]
     assert result_data.get_column("temperature").to_list() == [20.0, None, None]
+
+
+@pytest.mark.parametrize(
+    ("fill_future_values", "expected"),
+    [
+        pytest.param(FeatureSelection.NONE, [20.0, None, None], id="preserve-trailing-missing"),
+        pytest.param(FeatureSelection.ALL, [20.0, 20.0, 20.0], id="fill-future-values"),
+    ],
+)
+def test_eager_polars_imputer_handles_all_missing_inference(
+    fill_future_values: FeatureSelection,
+    expected: list[float | None],
+):
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=3, freq="h")
+    training_dataset = TimeSeriesDataset(
+        pl.DataFrame({"timestamp": timestamps.to_list(), "radiation": [10.0, 20.0, 30.0]}),
+        timedelta(hours=1),
+    )
+    inference_dataset = TimeSeriesDataset(
+        pl.DataFrame({"timestamp": timestamps.to_list(), "radiation": [None, None, None]}),
+        timedelta(hours=1),
+    )
+    imputer = Imputer(imputation_strategy="mean", fill_future_values=fill_future_values)
+    imputer.fit(training_dataset)
+
+    # Act
+    result = imputer.transform(inference_dataset)
+
+    # Assert
+    assert result.to_native().get_column("radiation").to_list() == expected
+
+
+def test_eager_polars_imputer_preserves_trailing_custom_missing_placeholder():
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=4, freq="h")
+    dataset = TimeSeriesDataset(
+        pl.DataFrame({"timestamp": timestamps.to_list(), "radiation": [100.0, -999.0, 120.0, -999.0]}),
+        timedelta(hours=1),
+    )
+    imputer = Imputer(imputation_strategy="mean", missing_value=-999.0)
+    imputer.fit(dataset)
+
+    # Act
+    result = imputer.transform(dataset)
+
+    # Assert
+    assert result.to_native().get_column("radiation").to_list() == [100.0, 110.0, 120.0, None]
 
 
 @pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
@@ -476,7 +534,9 @@ def test_iterative_imputer_preserves_polars_backend(lazy: bool):
     result = imputer.transform(dataset)
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
     assert result_data.get_column("radiation").null_count() == 0
     assert result_data.get_column("temperature").null_count() == 0

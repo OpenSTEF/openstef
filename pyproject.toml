@@ -69,6 +69,7 @@ dev = [
 ]
 test = [
   "moto[s3,server]>=5.1.11",
+  "openstef-core[pandas]",
   "pytest>=8.4.1",
   "pytest-cov>=6.2.1",
   "pytest-xdist>=3.8",

@@ -11,9 +11,9 @@ that support both quantile-specific and global performance measurements.
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-import pandas as pd
+import narwhals as nw
 
 from openstef_beam.evaluation.models.window import Window
 from openstef_core.base_model import BaseModel, FloatOrNan
@@ -43,15 +43,16 @@ class SubsetMetric(BaseModel):
         """
         return sorted([q for q in self.metrics if q != "global"])
 
-    def to_dataframe(self) -> pd.DataFrame:
-        """Convert the metrics to a pandas DataFrame.
+    def to_dataframe(self, *, backend: Literal["pandas", "polars"] = "pandas") -> nw.DataFrame[Any]:
+        """Convert the metrics to an eager Narwhals DataFrame.
 
         Returns:
-            DataFrame with quantiles as index and metric names as columns.
+            DataFrame with quantiles as a column and metric names as columns.
         """
-        return pd.DataFrame(
-            data=[{"quantile": quantile, **metric_dict} for quantile, metric_dict in self.metrics.items()]
-        )
+        rows = [{"quantile": quantile, **metric_dict} for quantile, metric_dict in self.metrics.items()]
+        columns = dict.fromkeys(column for row in rows for column in row)
+        data = {column: [row.get(column) for row in rows] for column in columns}
+        return nw.from_dict(data, backend=backend)
 
     def get_metric(self, quantile: QuantileOrGlobal, metric_name: str) -> FloatOrNan | None:
         """Retrieve a specific metric value for a given quantile.

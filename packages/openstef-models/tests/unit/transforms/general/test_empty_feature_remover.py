@@ -44,7 +44,7 @@ def test_removes_all_empty_columns(sample_dataset_with_empty_columns: TimeSeries
 
     # Assert
     expected_columns = {"radiation", "temperature", "wind_speed"}
-    assert set(result.data.columns) == expected_columns
+    assert set(result.feature_names) == expected_columns
     assert result.sample_interval == sample_dataset_with_empty_columns.sample_interval
     # Check that warning was logged
     assert "Dropped columns from dataset because they contain only missing values:" in caplog.text
@@ -65,7 +65,7 @@ def test_removes_only_specified_empty_columns(sample_dataset_with_empty_columns:
     # empty_col1 should be removed, empty_col2 should remain (not checked)
     # radiation should remain (not empty)
     expected_columns = {"radiation", "temperature", "wind_speed", "empty_col2"}
-    assert set(result.data.columns) == expected_columns
+    assert set(result.feature_names) == expected_columns
 
 
 def test_custom_missing_value_placeholder():
@@ -86,7 +86,7 @@ def test_custom_missing_value_placeholder():
     result = transform.transform(dataset)
 
     # Assert
-    assert list(result.data.columns) == ["radiation"]
+    assert result.feature_names == ["radiation"]
 
 
 def test_no_empty_columns_preserves_data():
@@ -100,7 +100,7 @@ def test_no_empty_columns_preserves_data():
         index=pd.date_range(datetime.fromisoformat("2025-01-01T00:00:00"), periods=3, freq="1h"),
     )
     dataset = TimeSeriesDataset(data, timedelta(hours=1))
-    original_data = dataset.data.copy()
+    original_data = dataset.to_native()
     transform = EmptyFeatureRemover()
 
     # Act
@@ -108,7 +108,7 @@ def test_no_empty_columns_preserves_data():
     result = transform.transform(dataset)
 
     # Assert
-    pd.testing.assert_frame_equal(result.data, original_data)
+    pd.testing.assert_frame_equal(result.to_native(), original_data)
     assert result.sample_interval == dataset.sample_interval
 
 
@@ -145,4 +145,4 @@ def test_nonexistent_columns_are_ignored():
     result = transform.transform(dataset)
 
     # Assert
-    assert list(result.data.columns) == ["radiation"]
+    assert result.feature_names == ["radiation"]

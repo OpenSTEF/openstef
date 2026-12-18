@@ -6,6 +6,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, override
 
+import narwhals as nw
 import pandas as pd
 import pytest
 
@@ -83,18 +84,18 @@ def datasets() -> tuple[VersionedTimeSeriesDataset, VersionedTimeSeriesDataset]:
     timestamps = pd.date_range("2025-01-01", "2025-01-05", freq="1h")
 
     ground_truth = VersionedTimeSeriesDataset.from_dataframe(
-        data=pd.DataFrame({"available_at": timestamps, "target": range(len(timestamps))}, index=timestamps),
+        data=pd.DataFrame({"timestamp": timestamps, "available_at": timestamps, "target": range(len(timestamps))}),
         sample_interval=timedelta(hours=1),
     )
 
     predictors = VersionedTimeSeriesDataset.from_dataframe(
         data=pd.DataFrame(
             {
+                "timestamp": timestamps,
                 "available_at": timestamps,
                 "feature1": range(len(timestamps)),
                 "feature2": range(len(timestamps), 2 * len(timestamps)),
-            },
-            index=timestamps,
+            }
         ),
         sample_interval=timedelta(hours=1),
     )
@@ -253,12 +254,12 @@ def test_run_output_validation_and_concatenation(
     # Assert - Output validation
     assert result.feature_names == ["quantile_P50"]
     assert result.is_versioned
-    assert pd.api.types.is_numeric_dtype(result.data["quantile_P50"])
+    assert pd.api.types.is_numeric_dtype(result.to_pandas()["quantile_P50"])
     assert (result.data["quantile_P50"] >= 0).all()
 
     # Assert - Concatenation worked (multiple predictions with incremental values)
     assert len(result.data) >= 2
-    prediction_values = result.data["quantile_P50"].tolist()
+    prediction_values = result.to_pandas()["quantile_P50"].tolist()
     assert len(set(prediction_values)) > 1
     assert prediction_values == sorted(prediction_values)
 
@@ -301,6 +302,96 @@ def test_run_handles_none_predictions(datasets: tuple[VersionedTimeSeriesDataset
     # Assert
     assert result.is_versioned
     assert len(result.data) == 0
+
+
+def test_run_returns_empty_polars_dataset_when_predictions_are_missing() -> None:
+    # Arrange
+    polars = pytest.importorskip("polars")
+    timestamps = [datetime.fromisoformat("2025-01-01T00:00:00") + timedelta(hours=hour) for hour in range(5)]
+    ground_truth = VersionedTimeSeriesDataset.from_dataframe(
+        data=polars.DataFrame({"timestamp": timestamps, "available_at": timestamps, "target": range(len(timestamps))}),
+        sample_interval=timedelta(hours=1),
+    )
+    predictors = VersionedTimeSeriesDataset.from_dataframe(
+        data=polars.DataFrame({"timestamp": timestamps, "available_at": timestamps, "feature": range(len(timestamps))}),
+        sample_interval=timedelta(hours=1),
+    )
+    forecaster_config = BacktestForecasterConfig(
+        requires_training=False,
+        predict_length=timedelta(hours=1),
+        predict_min_length=timedelta(hours=1),
+        predict_context_length=timedelta(hours=1),
+        predict_context_min_coverage=0.5,
+        training_context_length=timedelta(hours=1),
+        training_context_min_coverage=0.5,
+    )
+    forecaster = MockForecaster(config=forecaster_config)
+    forecaster.set_predict_side_effect(lambda _: None)
+    pipeline = BacktestPipeline(config=BacktestConfig(predict_interval=timedelta(hours=1)), forecaster=forecaster)
+
+    # Act
+    result = pipeline.run(
+        ground_truth=ground_truth,
+        predictors=predictors,
+        start=timestamps[0],
+        end=timestamps[-1],
+        show_progress=False,
+    )
+
+    # Assert
+    assert result.data.implementation.value == "polars"
+    assert result.data.columns == ["timestamp", "available_at"]
+    assert result.data.shape == (0, 2)
+
+
+def test_run_preserves_lazy_prediction_frames() -> None:
+    # Arrange
+    polars = pytest.importorskip("polars")
+    timestamps = [datetime.fromisoformat("2025-01-01T00:00:00") + timedelta(hours=hour) for hour in range(5)]
+    ground_truth = VersionedTimeSeriesDataset.from_dataframe(
+        data=polars.DataFrame({"timestamp": timestamps, "available_at": timestamps, "target": range(len(timestamps))}),
+        sample_interval=timedelta(hours=1),
+    )
+    predictors = VersionedTimeSeriesDataset.from_dataframe(
+        data=polars.DataFrame({"timestamp": timestamps, "available_at": timestamps, "feature": range(len(timestamps))}),
+        sample_interval=timedelta(hours=1),
+    )
+    forecaster_config = BacktestForecasterConfig(
+        requires_training=False,
+        predict_length=timedelta(hours=1),
+        predict_min_length=timedelta(hours=1),
+        predict_context_length=timedelta(hours=1),
+        predict_context_min_coverage=0.5,
+        training_context_length=timedelta(hours=1),
+        training_context_min_coverage=0.5,
+    )
+    forecaster = MockForecaster(config=forecaster_config)
+
+    def create_lazy_prediction(data: RestrictedHorizonVersionedTimeSeries) -> TimeSeriesDataset:
+        prediction = polars.DataFrame(
+            {
+                "timestamp": [data.horizon],
+                "available_at": [data.horizon],
+                "quantile_P50": [100.0],
+            }
+        ).lazy()
+        return TimeSeriesDataset(data=prediction, sample_interval=forecaster_config.predict_sample_interval)
+
+    forecaster.set_predict_side_effect(create_lazy_prediction)
+    pipeline = BacktestPipeline(config=BacktestConfig(predict_interval=timedelta(hours=1)), forecaster=forecaster)
+
+    # Act
+    result = pipeline.run(
+        ground_truth=ground_truth,
+        predictors=predictors,
+        start=timestamps[0],
+        end=timestamps[-1],
+        show_progress=False,
+    )
+
+    # Assert
+    assert isinstance(result.data, nw.LazyFrame)
+    assert result.data.collect().shape[0] == forecaster.predict_call_count
 
 
 @pytest.mark.parametrize(
@@ -360,11 +451,11 @@ def test_run_edge_cases(
         end_time = "2025-01-01T20:00:00"
 
     ground_truth = VersionedTimeSeriesDataset.from_dataframe(
-        data=pd.DataFrame({"available_at": timestamps, "target": range(len(timestamps))}, index=timestamps),
+        data=pd.DataFrame({"timestamp": timestamps, "available_at": timestamps, "target": range(len(timestamps))}),
         sample_interval=timedelta(hours=1),
     )
     predictors = VersionedTimeSeriesDataset.from_dataframe(
-        data=pd.DataFrame({"available_at": timestamps, "feature1": range(len(timestamps))}, index=timestamps),
+        data=pd.DataFrame({"timestamp": timestamps, "available_at": timestamps, "feature1": range(len(timestamps))}),
         sample_interval=timedelta(hours=1),
     )
 

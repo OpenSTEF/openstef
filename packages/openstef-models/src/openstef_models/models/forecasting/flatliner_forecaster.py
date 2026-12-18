@@ -82,7 +82,11 @@ class FlatlinerForecaster(Forecaster, ExplainableForecaster, ContributionsMixin)
         data_val: ForecastInputDataset | None = None,
     ) -> None:
         if self.predict_median:
-            target_series = data.target_series
+            target_series = pd.Series(
+                data.target_series.to_list(),
+                index=pd.DatetimeIndex(data.index.to_list()),
+                name=data.target_column,
+            )
             if self.median_window is not None:
                 last_valid_index = cast(pd.Timestamp | None, target_series.last_valid_index())
                 if last_valid_index is not None:
@@ -118,6 +122,8 @@ class FlatlinerForecaster(Forecaster, ExplainableForecaster, ContributionsMixin)
     @override
     def predict_contributions(self, data: ForecastInputDataset) -> TimeSeriesDataset:
         """Return zero contributions since flatliner has no features."""
-        input_data = data.input_data(start=data.forecast_start)
-        contribs_df = pd.DataFrame(0.0, index=input_data.index, columns=["bias"])
+        contribution_index = pd.DatetimeIndex(data.index.to_list())
+        if data.forecast_start is not None:
+            contribution_index = contribution_index[contribution_index >= pd.Timestamp(data.forecast_start)]
+        contribs_df = pd.DataFrame(0.0, index=contribution_index, columns=["bias"])
         return TimeSeriesDataset(data=contribs_df, sample_interval=data.sample_interval)

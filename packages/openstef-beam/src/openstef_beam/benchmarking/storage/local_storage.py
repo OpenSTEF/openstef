@@ -10,7 +10,7 @@ directory hierarchy that supports efficient retrieval and conditional processing
 """
 
 from pathlib import Path
-from typing import assert_never, override
+from typing import Literal, assert_never, override
 
 from openstef_beam.analysis import AnalysisOutput, AnalysisScope
 from openstef_beam.analysis.models import AnalysisAggregation
@@ -54,6 +54,7 @@ class LocalBenchmarkStorage(BenchmarkStorage):
         backtest_dirname: str = "backtest",
         evaluations_dirname: str = "evaluation",
         analysis_dirname: str = "analysis",
+        dataframe_backend: Literal["pandas", "polars"] = "polars",
     ):
         """Initialize local file system storage.
 
@@ -72,6 +73,7 @@ class LocalBenchmarkStorage(BenchmarkStorage):
         self.backtest_dirname = backtest_dirname
         self.evaluations_dirname = evaluations_dirname
         self.analysis_dirname = analysis_dirname
+        self.dataframe_backend = dataframe_backend
 
     @override
     def save_backtest_output(self, target: BenchmarkTarget, output: TimeSeriesDataset) -> None:
@@ -89,6 +91,7 @@ class LocalBenchmarkStorage(BenchmarkStorage):
         """
         return TimeSeriesDataset.read_parquet(
             path=self.get_predictions_path_for_target(target),
+            backend=self.dataframe_backend,
         )
 
     @override

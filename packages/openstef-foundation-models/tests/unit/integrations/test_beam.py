@@ -147,7 +147,7 @@ def test_predict_returns_forecast_indexed_from_horizon(forecaster: CountingForec
 
     # Assert
     assert forecast is not None
-    assert forecast.data.index[0].to_pydatetime() == horizon
+    assert forecast.index[0].to_pydatetime() == horizon
     assert {q.format() for q in QUANTILES} <= set(forecast.data.columns)
 
 
@@ -169,7 +169,7 @@ def test_predict_window_includes_future_covariates_without_leaking_target(
     adapter.predict(_restricted(dataset, horizon))
 
     # Assert
-    received = forecaster.received_inputs[-1].data
+    received = forecaster.received_inputs[-1].to_pandas()
     future = received[received.index >= horizon]
     assert not future.empty, "window must include rows at/after the horizon"
     # Weather forecast is known for the future horizon...
@@ -358,7 +358,7 @@ def test_predict_batch_matches_looping_predict(forecaster: CountingForecaster) -
     for batched_result, single_result in zip(batched, looped, strict=True):
         assert batched_result is not None
         assert single_result is not None
-        pd.testing.assert_frame_equal(batched_result.data, single_result.data)
+        pd.testing.assert_frame_equal(batched_result.to_pandas(), single_result.to_pandas())
 
 
 def test_predict_batch_versioned_adds_available_at(forecaster: CountingForecaster) -> None:
@@ -437,6 +437,6 @@ def test_backtest_pipeline_uses_batched_path_and_matches_serial() -> None:
     assert serial_forecaster.received_batches == []
     assert len(batched_result.data) > 0
     pd.testing.assert_frame_equal(
-        batched_result.data.sort_index(axis=1),
-        serial_result.data.sort_index(axis=1),
+        batched_result.to_pandas().sort_index(axis=1),
+        serial_result.to_pandas().sort_index(axis=1),
     )

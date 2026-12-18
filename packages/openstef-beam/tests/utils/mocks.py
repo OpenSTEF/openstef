@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
+from datetime import datetime
 from typing import Any, override
 
 import pandas as pd
@@ -80,7 +81,7 @@ class MockTargetProvider(TargetProvider[BenchmarkTarget, None]):
         return self.metrics
 
     @override
-    def get_evaluation_mask_for_target(self, target: BenchmarkTarget) -> pd.DatetimeIndex | None:
+    def get_evaluation_mask_for_target(self, target: BenchmarkTarget) -> list[datetime] | None:
         return None
 
 

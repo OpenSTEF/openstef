@@ -12,13 +12,15 @@ import threading
 import urllib.parse
 from collections import deque
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, override
 from unittest.mock import patch
 
+import narwhals as nw
 import pandas as pd
+import polars as pl
 import pytest
 from pydantic import Field, ValidationError
 from pydantic_extra_types.country import CountryAlpha2
@@ -389,7 +391,27 @@ class TestSchoolHolidayFeatureAdder:
         result = transform.transform(_dataset("2025-06-30", periods=5))
 
         # Assert
-        assert result.data["is_school_holiday"].tolist() == [0, 1, 1, 1, 0]
+        assert result.data["is_school_holiday"].to_list() == [0, 1, 1, 1, 0]
+
+    def test_lazy_polars_input_uses_narwhals_datetime_expressions(self) -> None:
+        # Arrange
+        timestamps = [datetime(2025, 6, 30, tzinfo=UTC) + timedelta(days=day) for day in range(5)]
+        dataset = TimeSeriesDataset(
+            pl.DataFrame({"timestamp": timestamps, "load": range(5)}).lazy(),
+            sample_interval=timedelta(days=1),
+        )
+        client = _RecordingClient(periods=[_summer()])
+        transform = SchoolHolidayFeatureAdder(country_code="NL", years_ahead=0, client=client)
+
+        # Act
+        transform.fit(dataset)
+        result = transform.transform(dataset)
+
+        # Assert
+        assert client.requests[0].valid_from == date(2025, 6, 30)
+        assert client.requests[0].valid_to == date(2025, 7, 4)
+        assert isinstance(result.data, nw.LazyFrame)
+        assert result.data.collect().get_column("is_school_holiday").to_list() == [0, 1, 1, 1, 0]
 
     def test_adds_configured_feature_name(self) -> None:
         # Arrange
@@ -411,7 +433,7 @@ class TestSchoolHolidayFeatureAdder:
 
         # Assert
         assert transform.features_added() == ["is_school_holiday"]
-        assert list(result.data.columns) == ["load", "is_school_holiday"]
+        assert list(result.data.columns) == ["load", "timestamp", "is_school_holiday"]
 
     def test_one_hot_adds_column_per_holiday_name(self) -> None:
         # Arrange
@@ -426,9 +448,9 @@ class TestSchoolHolidayFeatureAdder:
             "is_school_holiday_may_holidays",
             "is_school_holiday_summer_holidays",
         ]
-        assert result.data["is_school_holiday"].tolist() == [0, 1, 1, 0, 0]
-        assert result.data["is_school_holiday_may_holidays"].tolist() == [0, 1, 1, 0, 0]
-        assert result.data["is_school_holiday_summer_holidays"].tolist() == [0, 0, 0, 0, 0]
+        assert result.data["is_school_holiday"].to_list() == [0, 1, 1, 0, 0]
+        assert result.data["is_school_holiday_may_holidays"].to_list() == [0, 1, 1, 0, 0]
+        assert result.data["is_school_holiday_summer_holidays"].to_list() == [0, 0, 0, 0, 0]
 
     def test_one_hot_columns_do_not_depend_on_holiday_input_order(self) -> None:
         # Arrange
@@ -451,8 +473,8 @@ class TestSchoolHolidayFeatureAdder:
             "is_school_holiday_may_holidays",
             "is_school_holiday_summer_holidays",
         ]
-        assert result.data["is_school_holiday_may_holidays"].tolist() == [0, 0, 0]
-        assert result.data["is_school_holiday_summer_holidays"].tolist() == [0, 0, 0]
+        assert result.data["is_school_holiday_may_holidays"].to_list() == [0, 0, 0]
+        assert result.data["is_school_holiday_summer_holidays"].to_list() == [0, 0, 0]
 
     def test_one_hot_groups_periods_with_the_same_name(self) -> None:
         # Arrange
@@ -466,7 +488,7 @@ class TestSchoolHolidayFeatureAdder:
 
         # Assert
         assert transform.features_added() == ["is_school_holiday", "is_school_holiday_summer_holidays"]
-        assert result.data["is_school_holiday_summer_holidays"].tolist() == [0, 1, 1, 0]
+        assert result.data["is_school_holiday_summer_holidays"].to_list() == [0, 1, 1, 0]
 
     @pytest.mark.parametrize(
         ("name", "expected_column"),
@@ -601,7 +623,7 @@ class TestSchoolHolidayCsv:
         assert loaded.covered_from == date(2025, 1, 1)
         assert loaded.covered_until == date(2025, 12, 31)
         assert loaded.holidays == [_nationwide(_summer())]
-        assert result.data["is_school_holiday"].tolist() == [0, 1, 1, 1, 0]
+        assert result.data["is_school_holiday"].to_list() == [0, 1, 1, 1, 0]
 
     def test_one_hot_round_trip_restores_name_columns(self, tmp_path: Path) -> None:
         # Arrange
@@ -622,7 +644,7 @@ class TestSchoolHolidayCsv:
             "is_school_holiday_may_holidays",
             "is_school_holiday_summer_holidays",
         ]
-        assert result.data["is_school_holiday_may_holidays"].tolist() == [0, 1, 1, 0, 0]
+        assert result.data["is_school_holiday_may_holidays"].to_list() == [0, 1, 1, 0, 0]
 
     def test_one_hot_round_trip_keeps_columns_for_window_without_holidays(self, tmp_path: Path) -> None:
         # Arrange
@@ -643,8 +665,8 @@ class TestSchoolHolidayCsv:
             "is_school_holiday_may_holidays",
             "is_school_holiday_summer_holidays",
         ]
-        assert result.data["is_school_holiday_may_holidays"].tolist() == [0, 0, 0]
-        assert result.data["is_school_holiday_summer_holidays"].tolist() == [0, 0, 0]
+        assert result.data["is_school_holiday_may_holidays"].to_list() == [0, 0, 0]
+        assert result.data["is_school_holiday_summer_holidays"].to_list() == [0, 0, 0]
 
     @pytest.mark.parametrize(
         ("export_subdivision", "load_country", "load_subdivision"),
@@ -686,7 +708,7 @@ class TestSchoolHolidayCsv:
         assert loaded.covered_from == date(2025, 1, 1)
         assert loaded.covered_until == date(2025, 1, 31)
         assert loaded.holidays == []
-        assert result.data["is_school_holiday"].tolist() == [0, 0, 0]
+        assert result.data["is_school_holiday"].to_list() == [0, 0, 0]
 
     def test_from_csv_header_only_file_is_fitted_without_holidays(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -704,7 +726,7 @@ class TestSchoolHolidayCsv:
         assert loaded.is_fitted
         assert loaded.covered_from is None
         assert loaded.holidays == []
-        assert result.data["is_school_holiday"].tolist() == [0, 0, 0]
+        assert result.data["is_school_holiday"].to_list() == [0, 0, 0]
         assert "outside the school holiday coverage" not in caplog.text
 
     def test_from_csv_zero_byte_file_is_fitted_without_holidays(self, tmp_path: Path) -> None:
@@ -818,8 +840,8 @@ class TestRegionalGroups:
         # Assert
         assert "is_school_holiday" not in result.columns
         # NL-DR sorts before NL-GE, so it is group 0 and NL-GE is group 1.
-        assert result["is_school_holiday_1"].tolist() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
-        assert result["is_school_holiday_0"].tolist() == [0] * 9 + [1] * 5 + [0]
+        assert result["is_school_holiday_1"].to_list() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        assert result["is_school_holiday_0"].to_list() == [0] * 9 + [1] * 5 + [0]
 
     def test_holiday_without_subdivisions_gets_nationwide_column(self) -> None:
         # Arrange
@@ -832,7 +854,7 @@ class TestRegionalGroups:
 
         # Assert
         assert transform.features_added() == ["is_school_holiday_0"]
-        assert result["is_school_holiday_0"].tolist() == [0, 1, 1, 1, 0]
+        assert result["is_school_holiday_0"].to_list() == [0, 1, 1, 1, 0]
 
     def test_records_of_the_same_holiday_merge_into_one_group(self) -> None:
         # Arrange
@@ -851,7 +873,7 @@ class TestRegionalGroups:
         # Assert
         group_columns = [column for column in result.columns if column.startswith("is_school_holiday_")]
         assert group_columns == ["is_school_holiday_0"]
-        assert result["is_school_holiday_0"].tolist() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        assert result["is_school_holiday_0"].to_list() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
 
     def test_holidays_covering_the_same_subdivisions_share_a_group(self) -> None:
         # Arrange
@@ -869,7 +891,7 @@ class TestRegionalGroups:
 
         # Assert
         assert transform.features_added() == ["is_school_holiday_0"]
-        assert result["is_school_holiday_0"].tolist() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 0]
+        assert result["is_school_holiday_0"].to_list() == [0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 0]
 
     def test_groups_are_numbered_by_sorted_subdivisions_not_api_order(self) -> None:
         # Arrange
@@ -909,7 +931,7 @@ class TestRegionalGroups:
         # Assert
         group_columns = {column for column in result.columns if column.startswith("is_school_holiday_")}
         assert group_columns == {"is_school_holiday_0", "is_school_holiday_1"}
-        assert not result[sorted(group_columns)].any().any()
+        assert all(not any(result[column].to_list()) for column in group_columns)
 
     def test_csv_round_trip_keeps_group_columns(self, tmp_path: Path) -> None:
         # Arrange
@@ -929,7 +951,10 @@ class TestRegionalGroups:
             result = loaded.transform(_dataset("2025-10-18", periods=15))
 
         # Assert
-        pd.testing.assert_frame_equal(result.data, fitted.transform(_dataset("2025-10-18", periods=15)).data)
+        pd.testing.assert_frame_equal(
+            result.to_native(),
+            fitted.transform(_dataset("2025-10-18", periods=15)).to_native(),
+        )
 
     def test_regional_load_rejects_csv_without_group_codes(self, tmp_path: Path) -> None:
         # Arrange

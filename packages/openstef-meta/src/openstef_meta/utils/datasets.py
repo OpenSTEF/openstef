@@ -3,13 +3,18 @@
 # SPDX-License-Identifier: MPL-2.0
 """Dataset utility functions for ensemble forecasting."""
 
-import pandas as pd
+from typing import Literal
+
+import narwhals as nw
 
 from openstef_core.datasets import ForecastInputDataset
+from openstef_core.datasets.dataframe import frame_columns
 
 
 def combine_forecast_input_datasets(
-    input_data: ForecastInputDataset, additional_features: ForecastInputDataset | None, join: str = "inner"
+    input_data: ForecastInputDataset,
+    additional_features: ForecastInputDataset | None,
+    join: Literal["inner", "left"] = "inner",
 ) -> ForecastInputDataset:
     """Combine base forecaster predictions with optional additional features.
 
@@ -27,29 +32,33 @@ def combine_forecast_input_datasets(
         return input_data
     if join not in ("inner", "left"):
         raise NotImplementedError("Only 'inner' and 'left' joins are currently supported.")
-    df_additional = additional_features.data
-    if input_data.target_column in df_additional.columns:
-        df_additional = df_additional.drop(columns=[input_data.target_column])
-
-    df_input = input_data.data
-    if join == "left":
-        # Base predictions stay authoritative: additional features are aligned onto the base
-        # index, so rows lacking features are kept (as NaN) rather than dropped.
-        df = df_input.join(df_additional, how="left")
+    input_columns = frame_columns(input_data.data)
+    additional_columns = [
+        column
+        for column in frame_columns(additional_features.data)
+        if column not in input_columns and column != additional_features.target_column
+    ]
+    additional_frame = additional_features.data.select(
+        [nw.col(additional_features.index_name), *(nw.col(column) for column in additional_columns)]
+    )
+    input_frame = input_data.data
+    if isinstance(input_frame, nw.LazyFrame):
+        if isinstance(additional_frame, nw.DataFrame):
+            additional_frame = additional_frame.lazy()
+        combined_frame = input_frame.join(additional_frame, on=input_data.index_name, how=join)
+    elif isinstance(additional_frame, nw.LazyFrame):
+        combined_frame = input_frame.lazy().join(additional_frame, on=input_data.index_name, how=join)
     else:
-        df = pd.concat(
-            [df_input, df_additional],
-            axis=1,
-            join="inner",
-        )
-
-    return ForecastInputDataset(
-        data=df,
+        combined_frame = input_frame.join(additional_frame, on=input_data.index_name, how=join)
+    combined = ForecastInputDataset(
+        data=combined_frame,
         sample_interval=input_data.sample_interval,
         target_column=input_data.target_column,
         sample_weight_column=input_data.sample_weight_column,
         forecast_start=input_data.forecast_start,
     )
+    combined.timestamp_in_index = input_data.timestamp_in_index
+    return combined
 
 
 __all__ = ["combine_forecast_input_datasets"]

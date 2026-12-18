@@ -54,10 +54,11 @@ class SimpleCombiner(ForecastCombiner):
         if not self._is_fitted:
             raise NotFittedError("Combiner must be fitted before prediction.")
 
-        combined_data = pd.DataFrame(index=data.data.index)
+        ensemble_data = data.to_pandas()
+        combined_data = pd.DataFrame(index=pd.DatetimeIndex(ensemble_data.index.to_list()))
         for quantile in self.quantiles:
-            quantile_cols = [col for col in data.data.columns if col.endswith(quantile.format())]
-            combined_data[quantile.format()] = data.data[quantile_cols].mean(axis=1)
+            quantile_cols = [col for col in ensemble_data.columns if col.endswith(quantile.format())]
+            combined_data[quantile.format()] = ensemble_data[quantile_cols].mean(axis=1)
 
         return ForecastDataset(
             data=combined_data,
@@ -81,7 +82,7 @@ class SimpleCombiner(ForecastCombiner):
         data: EnsembleForecastDataset,
         additional_features: ForecastInputDataset | None = None,
     ) -> TimeSeriesDataset:
-        return TimeSeriesDataset(pd.DataFrame(index=data.data.index), data.sample_interval)
+        return TimeSeriesDataset(pd.DataFrame(index=pd.DatetimeIndex(data.index.to_list())), data.sample_interval)
 
 
 @pytest.fixture
@@ -131,8 +132,9 @@ def test_forecasting_model__predict(sample_timeseries_dataset: TimeSeriesDataset
     assert result.sample_interval == sample_timeseries_dataset.sample_interval
     assert result.quantiles == [Q(0.3), Q(0.5), Q(0.7)]
     assert result.forecast_start >= forecast_start
-    assert not result.data.empty
-    assert not result.data.isna().any().any()
+    result_frame = result.to_pandas()
+    assert len(result.index) > 0
+    assert not result_frame.isna().any().any()
 
 
 def test_forecasting_model__predict__raises_error_when_not_fitted(
@@ -157,8 +159,8 @@ def test_predict_with_contributions_matches_separate_calls(
     forecast_separate = model.predict(sample_timeseries_dataset, forecast_start=forecast_start)
     contributions_separate = model.predict_contributions(sample_timeseries_dataset, forecast_start=forecast_start)
 
-    pd.testing.assert_frame_equal(forecast_combined.data, forecast_separate.data)
-    pd.testing.assert_frame_equal(contributions_combined.data, contributions_separate.data)
+    pd.testing.assert_frame_equal(forecast_combined.to_pandas(), forecast_separate.to_pandas())
+    pd.testing.assert_frame_equal(contributions_combined.to_pandas(), contributions_separate.to_pandas())
 
 
 def test_forecasting_model__score__returns_metrics(

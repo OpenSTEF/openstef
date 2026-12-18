@@ -99,12 +99,12 @@ def test_sample_weighter__fit_transform():
     # Each value is scaled by dividing by 190, raised to exponent 1.0, and clipped to [0.1, 1.0]
     expected_weights = pd.Series(
         data=[0.9504, 0.5372, 0.1, 1.0, 0.495868],
-        index=dataset.index,
+        index=pd.DatetimeIndex(dataset.index.to_list(), name=dataset.index.name),
         name="sample_weight",
     )
 
     pd.testing.assert_series_equal(
-        result.data["sample_weight"],
+        result.to_pandas()["sample_weight"],
         expected_weights,
         atol=0.001,
     )
@@ -165,12 +165,12 @@ def test_sample_weighter__transform_all_nan_target():
 
     expected_weights = pd.Series(
         data=[1.0] * 5,
-        index=dataset.index,
+        index=pd.DatetimeIndex(dataset.index.to_list(), name=dataset.index.name),
         name="sample_weight",
     )
 
     pd.testing.assert_series_equal(
-        result.data["sample_weight"],
+        result.to_pandas()["sample_weight"],
         expected_weights,
         atol=0.001,
     )
@@ -269,12 +269,12 @@ def test_sample_weighter__inverse_frequency_weighting():
     # Expected weights calculation:
     expected_weights = pd.Series(
         data=[0.333, 0.333, 0.333, 0.5, 0.5, 1.0],
-        index=dataset.index,
+        index=pd.DatetimeIndex(dataset.index.to_list(), name=dataset.index.name),
         name="sample_weight",
     )
 
     pd.testing.assert_series_equal(
-        result.data["sample_weight"],
+        result.to_pandas()["sample_weight"],
         expected_weights,
         atol=0.001,
     )

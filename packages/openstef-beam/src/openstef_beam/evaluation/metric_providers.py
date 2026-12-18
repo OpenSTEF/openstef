@@ -12,9 +12,10 @@ and can be configured to work with specific quantiles or all available quantiles
 from datetime import timedelta
 from typing import Literal, cast, override
 
+import narwhals as nw
 import numpy as np
 import numpy.typing as npt
-import pandas as pd
+from narwhals.typing import IntoSeries
 from pydantic import Field
 from typing_extensions import deprecated
 
@@ -110,19 +111,13 @@ class MetricProvider(BaseConfig):
             QuantileMetricsDict mapping quantile keys to computed metric values.
         """
         _ = full_ground_truth
-        if isinstance(subset.data, pd.DataFrame):
-            y_true: npt.NDArray[np.floating] = cast(
-                pd.DataFrame, not_none(subset.target_series)
-            ).to_numpy()  # type workaround
-            y_pred: npt.NDArray[np.floating] = subset.quantiles_data.to_numpy()
-        else:
-            frame = into_narwhals(subset.data)
-            if subset.target_column not in frame_columns(frame):
-                _ = not_none(subset.target_series)
-            quantile_columns = [quantile.format() for quantile in subset.quantiles]
-            evaluation_data = collect_if_lazy(frame.select([subset.target_column, *quantile_columns]))
-            y_true = cast(npt.NDArray[np.floating], evaluation_data.get_column(subset.target_column).to_numpy())
-            y_pred = cast(npt.NDArray[np.floating], evaluation_data.select(quantile_columns).to_numpy())
+        frame = into_narwhals(subset.data)
+        if subset.target_column not in frame_columns(frame):
+            _ = not_none(subset.target_series)
+        quantile_columns = [quantile.format() for quantile in subset.quantiles]
+        evaluation_data = collect_if_lazy(frame.select([subset.target_column, *quantile_columns]))
+        y_true = cast(npt.NDArray[np.floating], evaluation_data.get_column(subset.target_column).to_numpy())
+        y_pred = cast(npt.NDArray[np.floating], evaluation_data.select(quantile_columns).to_numpy())
 
         return self.compute_probabilistic(y_true, y_pred, subset.quantiles)
 
@@ -455,8 +450,8 @@ class CRPSSProvider(MetricProvider):
 
     def reference_forecast(
         self,
-        measurements: pd.Series,
-        index: pd.DatetimeIndex,
+        measurements: nw.DataFrame | nw.LazyFrame,
+        index: nw.Series[IntoSeries],
         sample_interval: timedelta,
         quantiles: list[Quantile],
     ) -> ForecastDataset:
@@ -479,10 +474,11 @@ class CRPSSProvider(MetricProvider):
         if full_ground_truth is None:
             return {"global": {self.metric_name: float("NaN")}}
 
-        y_true: npt.NDArray[np.floating] = cast(pd.DataFrame, not_none(subset.target_series)).to_numpy()
+        y_true: npt.NDArray[np.floating] = not_none(subset.target_series).to_numpy()
         y_pred = subset.quantiles_data.to_numpy()
+        ground_truth_measurements = full_ground_truth.select_features([full_ground_truth.target_column]).data
         y_reference = self.reference_forecast(
-            measurements=full_ground_truth.target_series,
+            measurements=ground_truth_measurements,
             index=subset.index,
             sample_interval=subset.sample_interval,
             quantiles=subset.quantiles,
@@ -491,7 +487,9 @@ class CRPSSProvider(MetricProvider):
         sample_weights = None
         if self.sample_weighter is not None:
             weight_scale = self.reference_forecast(
-                measurements=full_ground_truth.target_series.abs(),
+                measurements=ground_truth_measurements.with_columns(
+                    nw.col(full_ground_truth.target_column).abs()
+                ),
                 index=subset.index,
                 sample_interval=subset.sample_interval,
                 quantiles=[self.weight_scale_quantile],
@@ -713,14 +711,16 @@ class RMAEPeakHoursProvider(MetricProvider):
             QuantileMetricsDict mapping peak/off-peak periods to computed metric values.
         """
         _ = full_ground_truth
-        y_true: npt.NDArray[np.floating] = cast(pd.DataFrame, not_none(subset.target_series)).to_numpy()
-        y_pred: npt.NDArray[np.floating] = subset.quantiles_data.to_numpy()
-
-        hours = subset.index.to_series().dt.hour.to_numpy()
-        peak_hours_mask = (hours >= self.start_peak_hours) & (hours < self.end_peak_hours)
-
-        y_true = y_true[peak_hours_mask]
-        y_pred = y_pred[peak_hours_mask]
+        quantile_columns = [quantile.format() for quantile in subset.quantiles]
+        frame = into_narwhals(subset.data)
+        hour = nw.col(subset.index_name).dt.hour()
+        evaluation_data = collect_if_lazy(
+            frame.filter((hour >= self.start_peak_hours) & (hour < self.end_peak_hours)).select(
+                [subset.target_column, *quantile_columns]
+            )
+        )
+        y_true = cast(npt.NDArray[np.floating], evaluation_data.get_column(subset.target_column).to_numpy())
+        y_pred = cast(npt.NDArray[np.floating], evaluation_data.select(quantile_columns).to_numpy())
 
         return self.compute_probabilistic(y_true, y_pred, subset.quantiles)
 

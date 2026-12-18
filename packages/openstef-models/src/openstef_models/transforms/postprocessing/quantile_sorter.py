@@ -48,7 +48,7 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
         >>> sorter = QuantileSorter()
         >>> sorted_dataset = sorter.transform(data=dataset)
         >>> # Now quantile_P10 <= quantile_P50 <= quantile_P90 for each time step
-        >>> sorted_dataset.data.iloc[0].values.tolist()
+        >>> sorted_dataset.to_native().iloc[0].values.tolist()
         [0.5, 1.0, 2.0]
     """
 

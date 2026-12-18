@@ -11,11 +11,12 @@ can be used to inform forecast combiners which models might perform better.
 
 from typing import override
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -50,17 +51,17 @@ class Flagger(BaseConfig, TimeSeriesTransform):
         >>> flagger = Flagger(selection=FeatureSelection(include=['load', 'temperature']))
         >>> flagger.fit(training_dataset)
         >>> transformed_dataset = flagger.transform(test_dataset)
-        >>> transformed_dataset.data['load'].tolist()
+        >>> transformed_dataset.to_native()['load'].tolist()
         [0, 0, 1]
-        >>> transformed_dataset.data['temperature'].tolist()
+        >>> transformed_dataset.to_native()['temperature'].tolist()
         [0, 1, 0]
 
     """
 
     selection: FeatureSelection = Field(default=FeatureSelection.ALL, description="Features to flag.")
 
-    _feature_mins: pd.Series = PrivateAttr(default_factory=pd.Series)
-    _feature_maxs: pd.Series = PrivateAttr(default_factory=pd.Series)
+    _feature_mins: dict[str, float] = PrivateAttr(default_factory=dict)
+    _feature_maxs: dict[str, float] = PrivateAttr(default_factory=dict)
     _is_fitted: bool = PrivateAttr(default=False)
 
     @property
@@ -71,8 +72,25 @@ class Flagger(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        self._feature_mins = data.data.reindex(features, axis=1).min()
-        self._feature_maxs = data.data.reindex(features, axis=1).max()
+        frame = data.data
+        aliases = [(f"min_{index}", f"max_{index}") for index in range(len(features))]
+        aggregates = [
+            expression
+            for index, feature in enumerate(features)
+            for expression in (
+                nw.col(feature).min().alias(aliases[index][0]),
+                nw.col(feature).max().alias(aliases[index][1]),
+            )
+        ]
+        summary = collect_if_lazy(frame.select(aggregates))
+        self._feature_mins = {
+            feature: float(summary.get_column(aliases[index][0]).to_list()[0])
+            for index, feature in enumerate(features)
+        }
+        self._feature_maxs = {
+            feature: float(summary.get_column(aliases[index][1]).to_list()[0])
+            for index, feature in enumerate(features)
+        }
         self._is_fitted = True
 
     @override
@@ -81,16 +99,18 @@ class Flagger(BaseConfig, TimeSeriesTransform):
             raise NotFittedError(self.__class__.__name__)
 
         features = self.selection.resolve(data.feature_names)
-        transformed_data = data.data.copy(deep=False).loc[:, features]
-
-        # compute min & max of the features
-        min_aligned = self._feature_mins.reindex(features)
-        max_aligned = self._feature_maxs.reindex(features)
-
-        outside = (transformed_data[features] <= min_aligned) | (transformed_data[features] >= max_aligned)
-        transformed_data = (~outside).astype(int)
-
-        return TimeSeriesDataset(data=transformed_data, sample_interval=data.sample_interval)
+        frame, index_column = into_narwhals_timeseries(data.data)
+        expressions = []
+        for feature in features:
+            if feature not in self._feature_mins:
+                expressions.append(nw.lit(1).alias(feature))
+                continue
+            values = nw.col(feature)
+            outside = (values <= self._feature_mins[feature]) | (values >= self._feature_maxs[feature])
+            expressions.append((~outside).cast(nw.Int64).alias(feature))
+        transformed = frame.with_columns(expressions).select([index_column, *features])
+        native_data = to_native_timeseries(data.data, transformed, index_column)
+        return data._copy_with_data(native_data)  # noqa: SLF001 - preserve dataset metadata
 
     @override
     def features_added(self) -> list[str]:

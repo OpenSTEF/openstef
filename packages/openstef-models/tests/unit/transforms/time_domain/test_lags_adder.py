@@ -4,6 +4,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -315,9 +316,9 @@ def test_lags_adder__transform_non_versioned():
             "load_lag_P1D": [np.nan, 10.0, 20.0, 30.0, 40.0],
             "load_lag_P2D": [np.nan, np.nan, 10.0, 20.0, 30.0],
         },
-        index=dataset.index,
+        index=pd.DatetimeIndex(dataset.index.to_list(), name=dataset.index.name),
     )
-    actual_lag_columns = transformed.data[expected_lag_columns.columns]
+    actual_lag_columns = transformed.to_pandas()[list(expected_lag_columns.columns)]
     pd.testing.assert_frame_equal(actual_lag_columns, expected_lag_columns)
 
 
@@ -352,7 +353,11 @@ def test_lags_adder__transform_versioned():
         },
         index=index,
     )
-    pd.testing.assert_frame_equal(horizon_1d.data[expected_1d.columns], expected_1d, check_freq=False)
+    pd.testing.assert_frame_equal(
+        horizon_1d.to_pandas()[list(expected_1d.columns)],
+        expected_1d,
+        check_freq=False,
+    )
 
     # Assert - check 2-day horizon data
     horizon_2d = transformed.select_horizon(LeadTime(value=timedelta(days=2)))
@@ -363,7 +368,11 @@ def test_lags_adder__transform_versioned():
         },
         index=index,
     )
-    pd.testing.assert_frame_equal(horizon_2d.data[expected_2d.columns], expected_2d, check_freq=False)
+    pd.testing.assert_frame_equal(
+        horizon_2d.to_pandas()[list(expected_2d.columns)],
+        expected_2d,
+        check_freq=False,
+    )
 
 
 def _fallback_dataset(nan_indices: list[int] | None = None) -> TimeSeriesDataset:
@@ -393,8 +402,8 @@ def test_lags_adder__fallback_fills_nan_from_older_shift():
 
     # Assert — day 20's load_lag_P7D filled from T-14D = load[6] = 7; day 19 unchanged
     lag_col = transformed.data["load_lag_P7D"]
-    assert lag_col.iloc[20] == pytest.approx(7.0)
-    assert lag_col.iloc[19] == pytest.approx(13.0)
+    assert lag_col.to_list()[20] == pytest.approx(7.0)
+    assert lag_col.to_list()[19] == pytest.approx(13.0)
 
 
 def test_lags_adder__fallback_both_nan_stays_nan():
@@ -414,7 +423,7 @@ def test_lags_adder__fallback_both_nan_stays_nan():
     transformed = adder.transform(dataset)
 
     # Assert
-    assert pd.isna(transformed.data["load_lag_P7D"].iloc[20])
+    assert pd.isna(transformed.data["load_lag_P7D"].to_list()[20])
 
 
 def test_lags_adder__fallback_window_guard():
@@ -434,7 +443,7 @@ def test_lags_adder__fallback_window_guard():
     transformed = adder.transform(dataset)
 
     # Assert — window guard prevents fallback
-    assert pd.isna(transformed.data["load_lag_P7D"].iloc[20])
+    assert pd.isna(transformed.data["load_lag_P7D"].to_list()[20])
 
 
 def test_lags_adder__fallback_disabled_no_change():
@@ -453,7 +462,7 @@ def test_lags_adder__fallback_disabled_no_change():
     transformed = adder.transform(dataset)
 
     # Assert
-    assert pd.isna(transformed.data["load_lag_P7D"].iloc[20])
+    assert pd.isna(transformed.data["load_lag_P7D"].to_list()[20])
 
 
 def test_lags_adder__fallback_multiple_lags():
@@ -473,8 +482,8 @@ def test_lags_adder__fallback_multiple_lags():
     transformed = adder.transform(dataset)
 
     # Assert — both lag columns filled from load[5] = 6
-    assert transformed.data["load_lag_P1D"].iloc[13] == pytest.approx(6.0)
-    assert transformed.data["load_lag_P2D"].iloc[14] == pytest.approx(6.0)
+    assert transformed.data["load_lag_P1D"].to_list()[13] == pytest.approx(6.0)
+    assert transformed.data["load_lag_P2D"].to_list()[14] == pytest.approx(6.0)
 
 
 def test_features_added_matches_transform_output_single_horizon():
@@ -575,13 +584,11 @@ def test_add_lags_for_multiple_horizons():
     assert transformed.feature_names == expected_features
     for horizon in horizons:
         transformed_for_horizon = transformed.select_horizon(horizon)
+        native_horizon = transformed_for_horizon.to_native()
         for lag_col, lag_duration in expected_lags.items():
             if lag_duration >= horizon.value:
                 num_expected_shifts = int(lag_duration / sample_interval)
-                shifted_original_column = transformed_for_horizon.data["load"].shift(num_expected_shifts)
-                expected_values = shifted_original_column[
-                    shifted_original_column.index.isin(transformed_for_horizon.index)
-                ].to_numpy()
+                expected_values = native_horizon["load"].shift(num_expected_shifts).to_numpy()
             else:
                 # If the lag is smaller than the horizon, all values must be NaN.
                 expected_values = np.full(
@@ -589,7 +596,7 @@ def test_add_lags_for_multiple_horizons():
                     fill_value=np.nan,
                 )
             assert np.array_equal(
-                transformed_for_horizon.data[lag_col].to_numpy(),
+                native_horizon[lag_col].to_numpy(),
                 expected_values,
                 equal_nan=True,
             )
@@ -615,8 +622,10 @@ def test_lags_adder_preserves_polars_backend_and_timestamp_alignment(lazy: bool)
     result = adder.transform(TimeSeriesDataset(data, timedelta(days=1)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
     np.testing.assert_allclose(result_data.get_column("load_lag_P1D").to_numpy(), expected, equal_nan=True)
 
 

@@ -4,9 +4,10 @@
 
 import warnings
 from datetime import UTC, datetime, time, timedelta, timezone
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import pandas as pd
+import narwhals as nw
 import pytest
 from pydantic import BaseModel
 
@@ -276,84 +277,93 @@ def test_available_at_time_of_day():
     assert AvailableAt(day_offset=-1, time_of_day=time(5, 30)).time_of_day == time(5, 30)
 
 
-def test_available_at_apply_index_naive():
-    """apply_index on a naive DatetimeIndex returns correct naive cutoffs."""
-
-    index = pd.DatetimeIndex(
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_available_at_apply_index_naive(backend: Literal["pandas", "polars"]) -> None:
+    """Apply offsets to naive timestamps while preserving the Narwhals backend."""
+    index = nw.new_series(
+        "timestamp",
         [
             datetime(2026, 3, 6),  # noqa: DTZ001
             datetime(2026, 3, 7),  # noqa: DTZ001
-        ]
+        ],
+        backend=backend,
     )
     at = AvailableAt(day_offset=-1, time_of_day=time(6, 0))
 
     result = at.apply_index(index)
 
-    expected = pd.DatetimeIndex(
-        [
-            datetime(2026, 3, 5, 6, 0),  # noqa: DTZ001
-            datetime(2026, 3, 6, 6, 0),  # noqa: DTZ001
-        ]
+    expected = [
+        datetime(2026, 3, 5, 6, 0),  # noqa: DTZ001
+        datetime(2026, 3, 6, 6, 0),  # noqa: DTZ001
+    ]
+    assert result.to_list() == expected
+    assert result.implementation == index.implementation
+
+
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_available_at_apply_index_utc(backend: Literal["pandas", "polars"]) -> None:
+    """Use the input timezone when the availability offset has no timezone."""
+    index = nw.new_series(
+        "timestamp",
+        [datetime.fromisoformat("2026-03-06T00:00:00+00:00"), datetime.fromisoformat("2026-03-07T00:00:00+00:00")],
+        backend=backend,
     )
-    pd.testing.assert_index_equal(result, expected)
-
-
-def test_available_at_apply_index_utc():
-    """apply_index on a UTC index with no self.tzinfo falls back to index tz."""
-
-    index = pd.to_datetime(["2026-03-06T00:00:00+00:00", "2026-03-07T00:00:00+00:00"])
     at = AvailableAt(day_offset=-1, time_of_day=time(6, 0))
 
     result = at.apply_index(index)
 
-    expected = pd.to_datetime(["2026-03-05T06:00:00+00:00", "2026-03-06T06:00:00+00:00"])
-    pd.testing.assert_index_equal(result, expected)
+    expected = [datetime.fromisoformat("2026-03-05T06:00:00+00:00"), datetime.fromisoformat("2026-03-06T06:00:00+00:00")]
+    assert result.to_list() == expected
 
 
-def test_available_at_apply_index_cross_tz_dst():
-    """apply_index with AMS tzinfo on UTC index shifts correctly across DST."""
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_available_at_apply_index_cross_tz_dst(backend: Literal["pandas", "polars"]) -> None:
+    """Apply Amsterdam wall-clock cutoffs across DST while preserving UTC timestamps."""
     # Index in UTC, AvailableAt in Europe/Amsterdam
-    index = pd.to_datetime(
+    index = nw.new_series(
+        "timestamp",
         [
-            "2026-03-28T23:00:00+00:00",  # cutoff = Mar 28 06:00 CET = 05:00 UTC
-            "2026-03-29T00:00:00+00:00",  # cutoff = Mar 28 06:00 CET = 05:00 UTC
-            "2026-03-29T12:00:00+00:00",  # cutoff = Mar 28 06:00 CET = 05:00 UTC
-            "2026-03-30T00:00:00+00:00",  # cutoff = Mar 29 06:00 CEST = 04:00 UTC
-        ]
+            datetime.fromisoformat("2026-03-28T23:00:00+00:00"),
+            datetime.fromisoformat("2026-03-29T00:00:00+00:00"),
+            datetime.fromisoformat("2026-03-29T12:00:00+00:00"),
+            datetime.fromisoformat("2026-03-30T00:00:00+00:00"),
+        ],
+        backend=backend,
     )
     at = AvailableAt(day_offset=-1, time_of_day=time(6, 0), tzinfo=_AMS)
 
     result = at.apply_index(index)
 
-    expected = pd.to_datetime(
-        [
-            "2026-03-28T05:00:00+00:00",
-            "2026-03-28T05:00:00+00:00",
-            "2026-03-28T05:00:00+00:00",
-            "2026-03-29T04:00:00+00:00",
-        ]
-    )
-    pd.testing.assert_index_equal(result, expected)
-    assert result.tz == index.tz
+    expected = [
+        datetime.fromisoformat("2026-03-28T05:00:00+00:00"),
+        datetime.fromisoformat("2026-03-28T05:00:00+00:00"),
+        datetime.fromisoformat("2026-03-28T05:00:00+00:00"),
+        datetime.fromisoformat("2026-03-29T04:00:00+00:00"),
+    ]
+    assert result.to_list() == expected
+    assert result.implementation == index.implementation
 
 
-def test_available_at_apply_index_matches_apply():
+@pytest.mark.parametrize("backend", [pytest.param("pandas", id="pandas"), pytest.param("polars", id="polars")])
+def test_available_at_apply_index_matches_apply(backend: Literal["pandas", "polars"]) -> None:
     """apply_index results should match element-wise apply() calls."""
-    index = pd.to_datetime(
+    index = nw.new_series(
+        "timestamp",
         [
-            "2026-03-27T23:00:00+00:00",
-            "2026-03-28T00:00:00+00:00",
-            "2026-03-28T12:00:00+00:00",
-            "2026-03-29T12:00:00+00:00",
-            "2026-03-30T12:00:00+00:00",
-        ]
+            datetime.fromisoformat("2026-03-27T23:00:00+00:00"),
+            datetime.fromisoformat("2026-03-28T00:00:00+00:00"),
+            datetime.fromisoformat("2026-03-28T12:00:00+00:00"),
+            datetime.fromisoformat("2026-03-29T12:00:00+00:00"),
+            datetime.fromisoformat("2026-03-30T12:00:00+00:00"),
+        ],
+        backend=backend,
     )
     at = AvailableAt(day_offset=-1, time_of_day=time(6, 0), tzinfo=_AMS)
 
-    vectorized = at.apply_index(index)
-    scalar = pd.DatetimeIndex([at.apply(ts.to_pydatetime()) for ts in index])
+    mapped = at.apply_index(index)
+    scalar = [at.apply(timestamp) for timestamp in index.to_list()]
 
-    pd.testing.assert_index_equal(vectorized, scalar)
+    assert mapped.to_list() == scalar
 
 
 def test_quantile_serialization_no_warnings():

@@ -70,7 +70,8 @@ def ensemble_dataset(base_predictions: dict[str, ForecastDataset]) -> EnsembleFo
 def test_from_ensemble_output(ensemble_dataset: EnsembleForecastDataset):
     # Assert
     assert isinstance(ensemble_dataset, EnsembleForecastDataset)
-    assert ensemble_dataset.data.shape == (3, 7)  # 3 timestamps, 2 learners * 3 quantiles + target
+    assert ensemble_dataset.data.shape[0] == 3
+    assert len(ensemble_dataset.feature_names) == 7  # 2 learners * 3 quantiles + target
     assert set(ensemble_dataset.forecaster_names) == {"model_1", "model_2"}
     assert set(ensemble_dataset.quantiles) == {Quantile(0.1), Quantile(0.5), Quantile(0.9)}
 
@@ -81,7 +82,8 @@ def test_get_base_predictions_for_quantile(ensemble_dataset: EnsembleForecastDat
 
     # Assert
     assert isinstance(dataset, ForecastInputDataset)
-    assert dataset.data.shape == (3, 3)  # 3 timestamps, 2 learners * 1 quantiles + target
+    assert dataset.data.shape[0] == 3
+    assert len(dataset.feature_names) == 3  # 2 learners * 1 quantile + target
 
 
 def test_combine_forecast_input_datasets_none_returns_input(ensemble_dataset: EnsembleForecastDataset):
@@ -96,7 +98,7 @@ def test_combine_forecast_input_datasets_invalid_join_raises(ensemble_dataset: E
     # Arrange
     base = ensemble_dataset.get_base_predictions_for_quantile(Quantile(0.5))
     additional = ForecastInputDataset(
-        data=pd.DataFrame({"load": [1.0, 2.0, 3.0]}, index=base.data.index),
+        data=pd.DataFrame({"load": [1.0, 2.0, 3.0]}, index=pd.DatetimeIndex(base.index.to_list())),
         sample_interval=base.sample_interval,
         target_column="load",
     )
@@ -109,7 +111,7 @@ def test_combine_forecast_input_datasets_invalid_join_raises(ensemble_dataset: E
 def test_combine_forecast_input_datasets_left_join_keeps_base_index(ensemble_dataset: EnsembleForecastDataset):
     # Arrange — additional features cover only a subset of the base index
     base = ensemble_dataset.get_base_predictions_for_quantile(Quantile(0.5))
-    base_index = base.data.index
+    base_index = pd.DatetimeIndex(base.index.to_list())
     additional = ForecastInputDataset(
         data=pd.DataFrame({"load": [1.0, 2.0], "extra": [10.0, 20.0]}, index=base_index[:-1]),
         sample_interval=base.sample_interval,
@@ -120,5 +122,5 @@ def test_combine_forecast_input_datasets_left_join_keeps_base_index(ensemble_dat
     combined = combine_forecast_input_datasets(base, additional, join="left")
 
     # Assert — base index is authoritative; uncovered row keeps the feature as NaN
-    assert combined.data.index.equals(base_index)
-    assert bool(combined.data.loc[base_index[-1], "extra"] != combined.data.loc[base_index[-1], "extra"])
+    assert combined.index.to_list() == base_index.to_list()
+    assert pd.isna(combined.to_pandas().loc[base_index[-1], "extra"])

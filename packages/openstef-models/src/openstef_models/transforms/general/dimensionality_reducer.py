@@ -8,20 +8,24 @@ This module provides dimensionality reduction functionality. With a choice of va
 from scikit-learn to reduce the number of features in time series datasets.
 """
 
-from typing import TYPE_CHECKING, Any, Literal, assert_never, override
+from typing import Any, Literal, assert_never, override
 
-import pandas as pd
+import narwhals as nw
+import numpy as np
 from pydantic import Field, PrivateAttr
 from sklearn.decomposition import PCA, FactorAnalysis, FastICA, KernelPCA
 
 from openstef_core.base_model import BaseConfig
+from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
 
-if TYPE_CHECKING:
-    import numpy as np
+
+def _to_float_matrix(frame: nw.DataFrame | nw.LazyFrame) -> np.ndarray:
+    native = collect_if_lazy(frame).to_native()
+    return np.asarray(native.to_numpy(), dtype=np.float64)
 
 
 class DimensionalityReducer(BaseConfig, TimeSeriesTransform):
@@ -92,7 +96,8 @@ class DimensionalityReducer(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        self._dimensionality_reducer.fit(data.data[features])
+        frame, _ = into_narwhals_timeseries(data.data)
+        self._dimensionality_reducer.fit(_to_float_matrix(frame.select(features)))
         self._is_fitted = True
 
     @override
@@ -101,20 +106,15 @@ class DimensionalityReducer(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        transformed_data: np.ndarray = self._dimensionality_reducer.transform(data.data[features])
-        transformed_data_pd = pd.DataFrame(
-            data=transformed_data,
-            index=data.data.index,
-            columns=[f"component_{i + 1}" for i in range(self.n_components)],
-        )
-        untransformed_columns = [feature_name for feature_name in data.feature_names if feature_name not in features]
-
-        transformed_data_pd = pd.concat(
-            objs=[transformed_data_pd, data.data[untransformed_columns]],
-            axis=1,
-        )
-
-        return TimeSeriesDataset(data=transformed_data_pd, sample_interval=data.sample_interval)
+        frame, index_column = into_narwhals_timeseries(data.data)
+        transformed_data = self._dimensionality_reducer.transform(_to_float_matrix(frame.select(features)))
+        components = [
+            nw.new_series(f"component_{index + 1}", transformed_data[:, index], backend=frame.implementation)
+            for index in range(transformed_data.shape[1])
+        ]
+        transformed_frame = frame.drop(features).with_columns(components)
+        native_data = to_native_timeseries(data.data, transformed_frame, index_column)
+        return data._copy_with_data(native_data)  # noqa: SLF001 - preserve dataset metadata
 
     @override
     def model_post_init(self, context: Any) -> None:

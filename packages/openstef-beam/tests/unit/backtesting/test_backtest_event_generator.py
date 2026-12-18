@@ -5,7 +5,6 @@
 from datetime import datetime, time, timedelta
 from typing import Literal
 
-import pandas as pd
 import pytest
 
 from openstef_beam.backtesting.backtest_event import BacktestEvent
@@ -27,12 +26,13 @@ def config() -> BacktestForecasterConfig:
 
 
 @pytest.fixture
-def hourly_index() -> pd.DatetimeIndex:
-    return pd.date_range("2025-01-01", "2025-01-03", freq="1h")
+def hourly_index() -> list[datetime]:
+    start = datetime.fromisoformat("2025-01-01T00:00:00")
+    return [start + timedelta(hours=hour) for hour in range(49)]
 
 
 @pytest.fixture
-def factory(config: BacktestForecasterConfig, hourly_index: pd.DatetimeIndex) -> BacktestEventGenerator:
+def factory(config: BacktestForecasterConfig, hourly_index: list[datetime]) -> BacktestEventGenerator:
     return BacktestEventGenerator(
         start=datetime.fromisoformat("2025-01-01T12:00:00"),
         end=datetime.fromisoformat("2025-01-02T12:00:00"),
@@ -81,7 +81,7 @@ def test_cmp_events(
 )
 def test_calculate_coverage(config: BacktestForecasterConfig, timestamps: list[str], expected_coverage: float):
     # Arrange
-    index = pd.DatetimeIndex(timestamps)
+    index = [datetime.fromisoformat(timestamp) for timestamp in timestamps]
     factory = BacktestEventGenerator(
         start=datetime.fromisoformat("2025-01-01T12:00:00"),
         end=datetime.fromisoformat("2025-01-01T15:00:00"),
@@ -118,7 +118,7 @@ def test_iterators_generate_correct_event_types(factory: BacktestEventGenerator,
     assert all(event.type == event_type for event in events)
 
 
-def test_iterate_without_training_only_predicts(hourly_index: pd.DatetimeIndex):
+def test_iterate_without_training_only_predicts(hourly_index: list[datetime]):
     # Arrange
     config = BacktestForecasterConfig(
         requires_training=False,
@@ -175,7 +175,7 @@ def test_iterate_returns_empty_when_insufficient_time():
     factory = BacktestEventGenerator(
         start=datetime.fromisoformat("2025-01-01T12:00:00"),
         end=datetime.fromisoformat("2025-01-01T18:00:00"),  # Too short
-        index=pd.date_range("2025-01-01", "2025-01-03", freq="1h"),
+        index=[datetime.fromisoformat("2025-01-01T00:00:00") + timedelta(hours=hour) for hour in range(49)],
         sample_interval=timedelta(hours=1),
         predict_interval=timedelta(hours=6),
         train_interval=timedelta(hours=12),
@@ -192,7 +192,7 @@ def test_iterate_returns_empty_when_insufficient_time():
 
 def test_insufficient_coverage_filters_out_events():
     # Arrange
-    sparse_index = pd.DatetimeIndex(["2025-01-01T12:00:00", "2025-01-01T18:00:00"])
+    sparse_index = [datetime.fromisoformat("2025-01-01T12:00:00"), datetime.fromisoformat("2025-01-01T18:00:00")]
     config = BacktestForecasterConfig(
         requires_training=False,
         predict_length=timedelta(hours=24),

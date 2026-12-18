@@ -9,6 +9,7 @@ from scikit-learn to normalize and standardize features in time series datasets
 for improved machine learning model performance.
 """
 
+from sys import float_info
 from typing import Literal, override
 
 import narwhals as nw
@@ -51,14 +52,14 @@ class Scaler(BaseConfig, TimeSeriesTransform):
         >>> scaler = Scaler(method="standard")
         >>> scaler.fit(dataset)
         >>> transformed_dataset = scaler.transform(dataset)
-        >>> abs(float(transformed_dataset.data['load'].mean().round(6)))
+        >>> abs(float(transformed_dataset.to_native()['load'].mean().round(6)))
         0.0
         >>> # use ddof=0 to get population std (as used by StandardScaler)
-        >>> float(transformed_dataset.data['load'].std(ddof=0).round(6))
+        >>> float(transformed_dataset.to_native()['load'].std(ddof=0).round(6))
         1.0
-        >>> abs(float(transformed_dataset.data['temperature'].mean().round(6)))
+        >>> abs(float(transformed_dataset.to_native()['temperature'].mean().round(6)))
         0.0
-        >>> float(transformed_dataset.data['temperature'].std(ddof=0).round(6))
+        >>> float(transformed_dataset.to_native()['temperature'].std(ddof=0).round(6))
         1.0
     """
 
@@ -121,7 +122,7 @@ class Scaler(BaseConfig, TimeSeriesTransform):
             )
             self._center[feature] = float(center_value) if center_value is not None else float("nan")
             scale = float(scale_value) if scale_value is not None else float("nan")
-            self._scale[feature] = 1.0 if scale == 0 else scale
+            self._scale[feature] = 1.0 if scale < 10 * float_info.epsilon else scale
         self._is_fitted = True
 
     @override

@@ -139,7 +139,7 @@ class LagsAdder(BaseConfig, TimeSeriesTransform):
 
         # Generate autocorrelation-based lags
         autocorr_lags = generate_autocorr_lags(
-            signal=target_series,
+            signal=pd.Series(target_series.to_list(), name=self.target_column),
             min_horizon=self.min_horizon,
         )
 

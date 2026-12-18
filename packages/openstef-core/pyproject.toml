@@ -30,13 +30,15 @@ dependencies = [
   "narwhals>=2,<3",
   "numpy>=2.3.2,<3",
   "packaging>=25",
-  "pandas>=2.3.1,<4",
   "pyarrow>=21",
   "pydantic>=2.12.4,<3",
   "pydantic-extra-types>=2.10.5,<3",
 ]
 optional-dependencies.benchmark = [
   "huggingface-hub>=1.2.2",
+]
+optional-dependencies.pandas = [
+  "pandas>=2.3.1,<4",
 ]
 urls.Documentation = "https://openstef.github.io/openstef/index.html"
 urls.Homepage = "https://lfenergy.org/projects/openstef/"

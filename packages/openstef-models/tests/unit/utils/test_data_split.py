@@ -47,11 +47,11 @@ def versioned_daily_dataset() -> TimeSeriesDataset:
         {
             "load": load,
             "available_at": index + pd.Timedelta(minutes=30),
+            "horizon": [pd.Timedelta(hours=1)] * len(index),
         },
         index=index,
     )
     dataset = TimeSeriesDataset(data=data, sample_interval=timedelta(days=1))
-    dataset.data["horizon"] = pd.Timedelta(hours=1)
     return _with_normalize(dataset)
 
 
@@ -127,6 +127,17 @@ def test_chronological_train_test_split__respects_fraction(
     assert list(train_dataset.index) == list(simple_daily_dataset.index[:-3])
 
 
+def test_chronological_train_test_split_zero_fraction_returns_empty_test(
+    simple_daily_dataset: TimeSeriesDataset,
+) -> None:
+    # Arrange / Act
+    train_dataset, test_dataset = data_split.chronological_train_test_split(simple_daily_dataset, 0.0)
+
+    # Assert
+    assert train_dataset.index.to_list() == simple_daily_dataset.index.to_list()
+    assert len(test_dataset.index) == 0
+
+
 def test_stratified_train_test_split__includes_extreme_days(
     versioned_daily_dataset: TimeSeriesDataset,
 ) -> None:
@@ -145,7 +156,7 @@ def test_stratified_train_test_split__includes_extreme_days(
     )
 
     # Assert - high extreme days appear in the test split
-    target_series = versioned_daily_dataset.select_features(["load"]).select_version().data["load"]
+    target_series = versioned_daily_dataset.select_features(["load"]).select_version().to_pandas()["load"]
     extreme_max_days = pd.DatetimeIndex(target_series.nlargest(3).index).normalize()
     normalized_test_index = pd.DatetimeIndex(test_dataset.index).normalize()
     assert not set(normalized_test_index).isdisjoint(set(extreme_max_days))
@@ -153,8 +164,8 @@ def test_stratified_train_test_split__includes_extreme_days(
     extreme_min_days = pd.DatetimeIndex(target_series.nsmallest(3).index).normalize()
     assert not set(normalized_test_index).isdisjoint(set(extreme_min_days))
     # Assert - combined data still matches the original dataset
-    combined = pd.concat([train_dataset.data, test_dataset.data]).sort_index()
-    assert combined.equals(versioned_daily_dataset.data)
+    combined = pd.concat([train_dataset.to_pandas(), test_dataset.to_pandas()]).sort_index()
+    pd.testing.assert_frame_equal(combined, versioned_daily_dataset.to_pandas())
 
 
 def test_train_val_test_split__partitions_dataset(
@@ -178,5 +189,5 @@ def test_train_val_test_split__partitions_dataset(
     assert len(val_dataset.data) == 1
     assert len(test_dataset.data) == 2
     # Assert - partitions cover the entire time range without overlap
-    combined_index = train_dataset.index.append(val_dataset.index).append(test_dataset.index)
-    assert combined_index.to_series().equals(simple_daily_dataset.index.to_series())
+    combined_index = train_dataset.index.to_list() + val_dataset.index.to_list() + test_dataset.index.to_list()
+    assert combined_index == simple_daily_dataset.index.to_list()

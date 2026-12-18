@@ -51,7 +51,7 @@ class SimpleForecaster(Forecaster):
         return ForecastDataset(
             pd.DataFrame(
                 {quantile.format(): [forecast_values[quantile]] * len(data.index) for quantile in self.quantiles},
-                index=data.index,
+                index=pd.DatetimeIndex(data.index.to_list()),
             ),
             data.sample_interval,
             data.forecast_start,

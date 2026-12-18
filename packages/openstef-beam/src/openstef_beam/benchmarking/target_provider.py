@@ -14,20 +14,23 @@ implementations through abstract interfaces that guarantee consistent behavior.
 """
 
 from abc import abstractmethod
-from collections.abc import Callable
-from datetime import timedelta
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import cast, override
+from typing import Literal, cast, override
 
-import numpy as np
-import pandas as pd
+import narwhals as nw
+from narwhals.typing import IntoSeries
 from pydantic import Field, TypeAdapter
 
 from openstef_beam.benchmarking.models import BenchmarkTarget
 from openstef_beam.evaluation.metric_providers import MetricProvider
 from openstef_core.base_model import BaseConfig, read_yaml_config
 from openstef_core.datasets import VersionedTimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.utils.path import safe_path_join
+
+type DataFrameMode = Literal["pandas", "polars", "polars_scan_collect", "polars_lazy"]
 
 
 class TargetProviderConfig(BaseConfig):
@@ -168,14 +171,14 @@ class TargetProvider[T: BenchmarkTarget, F](BaseConfig):
         """
 
     @abstractmethod
-    def get_evaluation_mask_for_target(self, target: T) -> pd.DatetimeIndex | None:
+    def get_evaluation_mask_for_target(self, target: T) -> Iterable[datetime] | None:
         """Get the evaluation mask for a target.
 
         Args:
             target: The target to get the evaluation mask for
 
         Returns:
-            A DatetimeIndex representing the evaluation mask, or None if no mask is defined
+            An iterable of evaluation timestamps, or None if no mask is defined
         """
 
 
@@ -248,6 +251,10 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         default=timedelta(minutes=15),
         description="Temporal resolution for all datasets in this provider, used for alignment",
     )
+    dataframe_mode: DataFrameMode = Field(
+        default="polars",
+        description="Backend and materialization mode used to read benchmark Parquet datasets",
+    )
 
     # Evaluation Metrics
     metrics: list[MetricProvider] | Callable[[T], list[MetricProvider]] = Field(
@@ -278,6 +285,21 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
             self.measurements_path_template.format(name=target.name),
         )
 
+    def _read_versioned_parquet(self, path: Path) -> VersionedTimeSeriesDataset:
+        backend: Literal["pandas", "polars"] = "pandas" if self.dataframe_mode == "pandas" else "polars"
+        return VersionedTimeSeriesDataset.read_parquet(
+            path=path,
+            sample_interval=self.data_sample_interval,
+            backend=backend,
+            lazy=self.dataframe_mode in ("polars_scan_collect", "polars_lazy"),
+        )
+
+    def _materialize_scan_collect(self, dataset: VersionedTimeSeriesDataset) -> VersionedTimeSeriesDataset:
+        if self.dataframe_mode != "polars_scan_collect":
+            return dataset
+        data_parts = [part.copy_with(data=collect_if_lazy(part.data), is_sorted=True) for part in dataset.data_parts]
+        return VersionedTimeSeriesDataset(data_parts=data_parts, index=dataset.index.to_list())
+
     @override
     def get_measurements_for_target(self, target: T) -> VersionedTimeSeriesDataset:
         """Load ground truth measurements from target-specific Parquet file.
@@ -285,10 +307,9 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         Returns:
             VersionedTimeSeriesDataset: The loaded measurements data.
         """
-        return VersionedTimeSeriesDataset.read_parquet(
-            path=self._get_measurements_path_for_target(target),
-            sample_interval=self.data_sample_interval,
-        ).filter_by_range(start=target.train_start, end=target.benchmark_end)
+        measurements = self._read_versioned_parquet(self._get_measurements_path_for_target(target))
+        filtered = measurements.filter_by_range(start=target.train_start, end=target.benchmark_end)
+        return self._materialize_scan_collect(filtered)
 
     @override
     def get_predictors_for_target(self, target: T) -> VersionedTimeSeriesDataset:
@@ -310,9 +331,10 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         if self.use_prices:
             datasets.append(self.get_prices())
 
-        return VersionedTimeSeriesDataset.concat(datasets=datasets, mode="inner").filter_by_range(
+        predictors = VersionedTimeSeriesDataset.concat(datasets=datasets, mode="inner").filter_by_range(
             start=target.train_start, end=target.benchmark_end
         )
+        return self._materialize_scan_collect(predictors)
 
     def _get_weather_path_for_target(self, target: T) -> Path:
         return safe_path_join(
@@ -327,10 +349,7 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         Returns:
             VersionedTimeSeriesDataset: The loaded weather data.
         """
-        return VersionedTimeSeriesDataset.read_parquet(
-            path=self._get_weather_path_for_target(target),
-            sample_interval=self.data_sample_interval,
-        )
+        return self._read_versioned_parquet(self._get_weather_path_for_target(target))
 
     def get_profiles(self) -> VersionedTimeSeriesDataset:
         """Load shared energy profiles data from configured Parquet file.
@@ -338,10 +357,7 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         Returns:
             VersionedTimeSeriesDataset: The loaded energy profiles data.
         """
-        return VersionedTimeSeriesDataset.read_parquet(
-            path=self.data_dir / self.profiles_path,
-            sample_interval=self.data_sample_interval,
-        )
+        return self._read_versioned_parquet(self.data_dir / self.profiles_path)
 
     def get_prices(self) -> VersionedTimeSeriesDataset:
         """Load shared energy pricing data from configured Parquet file.
@@ -349,28 +365,59 @@ class SimpleTargetProvider[T: BenchmarkTarget, F](TargetProvider[T, F]):
         Returns:
             VersionedTimeSeriesDataset: The loaded energy pricing data.
         """
-        return VersionedTimeSeriesDataset.read_parquet(
-            path=self.data_dir / self.prices_path,
-            sample_interval=self.data_sample_interval,
-        )
+        return self._read_versioned_parquet(self.data_dir / self.prices_path)
 
     @override
-    def get_evaluation_mask_for_target(self, target: T) -> pd.DatetimeIndex | None:
-        measurement_series = self.get_measurements_for_target(target).select_version().data[self.target_column]
+    def get_evaluation_mask_for_target(self, target: T) -> list[datetime] | None:
+        selected = self.get_measurements_for_target(target).select_version()
+        measurement_frame = collect_if_lazy(selected.data.select([selected.index_name, self.target_column]))
+        measurement_series = measurement_frame.get_column(self.target_column)
+        flatline_chunks = _find_flatline_chunks(measurement_series, min_length=24 * 4, threshold=0.05)
+        flatline_indices = {index for start, end in flatline_chunks for index in range(start, end)}
+        timestamps = measurement_frame.get_column(selected.index_name).to_list()
+        return [timestamp for index, timestamp in enumerate(timestamps) if index not in flatline_indices]
 
-        filtered_series = filter_away_flatline_chunks(
-            measurement_series=measurement_series,
-            min_length=24 * 4,
-            threshold=0.05,
-        )
-        return pd.DatetimeIndex(cast(pd.DatetimeIndex, filtered_series.dropna().index))
+
+def _find_flatline_chunks(
+    measurement_series: nw.Series[IntoSeries],
+    *,
+    min_length: int,
+    threshold: float,
+) -> list[tuple[int, int]]:
+    series_std = measurement_series.std()
+    if series_std is None:
+        return []
+    actual_threshold = threshold * series_std
+
+    rolling_std_center = measurement_series.rolling_std(window_size=min_length, center=True)
+    rolling_std_right = measurement_series.rolling_std(window_size=min_length)
+    flatline_mask = [
+        (center_value is not None and center_value < actual_threshold)
+        or (right_value is not None and right_value < actual_threshold)
+        for center_value, right_value in zip(rolling_std_center.to_list(), rolling_std_right.to_list(), strict=True)
+    ]
+
+    flatline_chunks: list[tuple[int, int]] = []
+    start_idx: int | None = None
+    for idx, is_flat in enumerate(flatline_mask):
+        if is_flat and start_idx is None:
+            start_idx = idx
+        elif not is_flat and start_idx is not None:
+            if idx - start_idx >= min_length:
+                flatline_chunks.append((start_idx, idx))
+            start_idx = None
+
+    if start_idx is not None and len(flatline_mask) - start_idx >= min_length:
+        flatline_chunks.append((start_idx, len(flatline_mask)))
+
+    return flatline_chunks
 
 
 def filter_away_flatline_chunks(
-    measurement_series: pd.Series,
+    measurement_series: nw.Series[IntoSeries],
     min_length: int = 96,
     threshold: float = 1.0,
-) -> pd.Series:
+) -> nw.Series[IntoSeries]:
     """Mask long flatline segments in a target series.
 
     Detects contiguous segments where the standard deviation inside both centered and
@@ -386,36 +433,25 @@ def filter_away_flatline_chunks(
     Returns:
         A copy of *measurement_series* with flatline chunks set to `NaN`.
     """
-    series_std = measurement_series.std()
-    actual_threshold = threshold * series_std
+    flatline_chunks = _find_flatline_chunks(
+        nw.from_native(measurement_series, series_only=True),
+        min_length=min_length,
+        threshold=threshold,
+    )
 
-    rolling_std_center = measurement_series.rolling(window=min_length, center=True).std()
-    rolling_std_right = measurement_series.rolling(window=min_length, center=False).std()
-
-    flatline_mask = (rolling_std_center < actual_threshold) | (rolling_std_right < actual_threshold)
-    flatline_mask = flatline_mask.fillna(value=False)
-
-    flatline_chunks: list[tuple[int, int]] = []
-    start_idx: int | None = None
-    for idx, is_flat in enumerate(flatline_mask):
-        if is_flat and start_idx is None:
-            start_idx = idx
-        elif not is_flat and start_idx is not None:
-            if idx - start_idx >= min_length:
-                flatline_chunks.append((start_idx, idx))
-            start_idx = None
-
-    if start_idx is not None and len(flatline_mask) - start_idx >= min_length:
-        flatline_chunks.append((start_idx, len(flatline_mask)))
-
-    filtered_series = measurement_series.copy()
+    filtered_values = measurement_series.to_list()
     for start, end in flatline_chunks:
-        filtered_series.iloc[start:end] = np.nan
+        filtered_values[start:end] = [float("nan")] * (end - start)
 
-    return filtered_series
+    return nw.new_series(
+        measurement_series.name,
+        filtered_values,
+        backend=measurement_series.implementation,
+    )
 
 
 __all__ = [
+    "DataFrameMode",
     "SimpleTargetProvider",
     "TargetProvider",
     "TargetProviderConfig",

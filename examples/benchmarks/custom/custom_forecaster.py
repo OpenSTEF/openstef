@@ -45,11 +45,12 @@ file and modify fit() and predict().
 from datetime import timedelta
 from typing import override
 
-import pandas as pd
+import narwhals as nw
 
 from openstef_beam.backtesting.backtest_forecaster import BacktestForecasterConfig, BacktestForecasterMixin
 from openstef_beam.backtesting.restricted_horizon_timeseries import RestrictedHorizonVersionedTimeSeries
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.types import Q, Quantile
 
 # %% [markdown]
@@ -110,8 +111,11 @@ class ExampleBenchmarkForecaster(BacktestForecasterMixin):
             available_before=data.horizon,  # Ensures no future data leaks in
         )
         # "load" is the target column (actual energy consumption/generation)
-        if "load" in training.data.columns:
-            self._median = float(training.data["load"].median())
+        if "load" in training.feature_names:
+            median = collect_if_lazy(training.data.select(nw.col("load").median().alias("load_median")))
+            median_value = median.get_column("load_median").to_list()[0]
+            if median_value is not None:
+                self._median = float(median_value)
 
     @override
     def predict(self, data: RestrictedHorizonVersionedTimeSeries) -> TimeSeriesDataset | None:
@@ -123,17 +127,19 @@ class ExampleBenchmarkForecaster(BacktestForecasterMixin):
         # Build a DataFrame with "load" + one column per quantile (e.g. "quantile_P05")
         # All values are the same constant (the median from fit())
         # q.format() converts Q(0.05) -> "quantile_P05" (the required column naming)
+        periods = int(self.config.predict_length / self.config.predict_sample_interval)
+        timestamps = [data.horizon + index * self.config.predict_sample_interval for index in range(periods)]
+        columns = {
+            "timestamp": timestamps,
+            "load": [self._median] * periods,
+            **{quantile.format(): [self._median] * periods for quantile in self._quantiles},
+        }
+        source_data = data.dataset.data
+        if isinstance(source_data, nw.LazyFrame):
+            forecast_data = nw.from_dict(columns, backend="polars").lazy()
+        else:
+            forecast_data = nw.from_dict(columns, backend=source_data.implementation)
         return TimeSeriesDataset(
-            data=pd.DataFrame(
-                data={"load": self._median} | {q.format(): self._median for q in self._quantiles},
-                index=pd.DatetimeIndex(
-                    pd.date_range(
-                        data.horizon,
-                        periods=int(self.config.predict_length / self.config.predict_sample_interval),
-                        freq=self.config.predict_sample_interval,
-                    ),
-                    name="datetime",
-                ),
-            ),
+            data=forecast_data,
             sample_interval=self.config.predict_sample_interval,
         )

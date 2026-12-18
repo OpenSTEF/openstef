@@ -21,9 +21,9 @@ import re
 import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Self, override
+from typing import Self, cast, override
 
-import pandas as pd
+import narwhals as nw
 import requests
 from pydantic import ConfigDict, Field, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator
 from pydantic.alias_generators import to_camel
@@ -33,6 +33,7 @@ from urllib3.util.retry import Retry
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.exceptions import ConfigurationError, NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -262,8 +263,8 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
     `subdivisions` column. Requires `subdivision_code` to be None.
 
     Example:
-        >>> import pandas as pd
-        >>> from datetime import date, timedelta
+        >>> import polars as pl
+        >>> from datetime import date, datetime, timedelta
         >>> from openstef_core.datasets import TimeSeriesDataset
         >>> from openstef_models.transforms.time_domain import SchoolHolidayFeatureAdder
         >>> from openstef_models.transforms.time_domain.school_holiday_features_adder import (
@@ -279,12 +280,13 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
         ...         )
         ...         return [christmas]
         >>> transform = SchoolHolidayFeatureAdder(country_code="NL", subdivision_code="NL-NH", client=StubClient())
-        >>> data = pd.DataFrame({
-        ...     'load': [100] * 5
-        ... }, index=pd.date_range('2025-12-24', periods=5, freq='D'))
+        >>> data = pl.DataFrame({
+        ...     'timestamp': [datetime(2025, 12, 24) + timedelta(days=day) for day in range(5)],
+        ...     'load': [100] * 5,
+        ... })
         >>> dataset = TimeSeriesDataset(data, sample_interval=timedelta(days=1))
         >>> transform.fit(dataset)
-        >>> transform.transform(dataset).data["is_school_holiday"].tolist()
+        >>> transform.transform(dataset).data["is_school_holiday"].to_list()
         [1, 1, 1, 0, 0]
     """
 
@@ -373,8 +375,11 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
             self._load_csv(path=self.csv_path)
             return
 
-        start = data.index.min().date()
-        end = (data.index.max() + pd.DateOffset(years=self.years_ahead)).date()
+        start, last_date = self._date_bounds(data)
+        if start is None or last_date is None:
+            msg = "Cannot fit school holidays with an empty dataset."
+            raise ValueError(msg)
+        end = self._add_years(last_date, self.years_ahead)
         holidays = self._assign_groups(self.client.get_school_holidays(self._request(start, end)))
         self._set_fitted_state(holidays, covered_from=start, covered_until=end)
 
@@ -394,12 +399,14 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
         if not self.is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        dates = pd.Series(data.index.date, index=data.index)
+        first_date, last_date = self._date_bounds(data)
         covered_from, covered_until = self.covered_from, self.covered_until
         if (
             covered_from is not None
             and covered_until is not None
-            and (dates.min() < covered_from or dates.max() > covered_until)
+            and first_date is not None
+            and last_date is not None
+            and (first_date < covered_from or last_date > covered_until)
         ):
             _logger.warning(
                 "Input dates fall outside the school holiday coverage %s to %s; "
@@ -408,14 +415,15 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
                 covered_until,
             )
 
-        features = {
-            column: dates.isin(self._expand_dates(periods)).astype(int).to_numpy()
+        features = [
+            nw.col(data.index_name)
+            .dt.to_string(format="%Y-%m-%d")
+            .is_in([holiday.isoformat() for holiday in self._expand_dates(periods)])
+            .cast(nw.Int64)
+            .alias(column)
             for column, periods in self._feature_columns().items()
-        }
-        return TimeSeriesDataset(
-            data=data.data.assign(**features),
-            sample_interval=data.sample_interval,
-        )
+        ]
+        return data.copy_with(data=data.data.with_columns(features), is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:
@@ -490,11 +498,7 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
                     covered_until=end,
                 )
             )
-        frame = pd.DataFrame(
-            [row.model_dump(mode="json") for row in rows],
-            columns=list(SchoolHolidayRow.model_fields),
-        )
-        frame.to_csv(path, index=False)
+        nw.from_dicts([row.model_dump(mode="json") for row in rows], backend="pyarrow").write_csv(path)
 
     @classmethod
     def from_csv(
@@ -544,28 +548,42 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
         Raises:
             ConfigurationError: If the file is malformed or was exported for a different country or subdivision.
         """
-        try:
-            frame = pd.read_csv(path, dtype=str, keep_default_na=False)
-        except pd.errors.EmptyDataError:
-            frame = pd.DataFrame(columns=list(SchoolHolidayRow.model_fields))
-
-        try:
-            rows = [SchoolHolidayRow.model_validate(record) for record in frame.to_dict(orient="records")]
-        except ValidationError as error:
-            msg = f"{path} is not a school holiday export: {error}"
-            raise ConfigurationError(msg) from error
-
+        rows = self._read_csv_rows(path)
         if not rows:
             self._set_fitted_state([], covered_from=None, covered_until=None)
             return
 
         first = rows[0]
+        self._validate_csv_region(path, first)
+        holidays = self._holidays_from_csv_rows(path, rows)
+        self._set_fitted_state(holidays, covered_from=first.covered_from, covered_until=first.covered_until)
+
+    @staticmethod
+    def _read_csv_rows(path: Path) -> list[SchoolHolidayRow]:
+        records = (
+            [
+                {key: "" if value is None else str(value) for key, value in record.items()}
+                for record in nw.read_csv(path, backend="pyarrow").rows(named=True)
+            ]
+            if path.stat().st_size
+            else []
+        )
+
+        try:
+            return [SchoolHolidayRow.model_validate(record) for record in records]
+        except ValidationError as error:
+            msg = f"{path} is not a school holiday export: {error}"
+            raise ConfigurationError(msg) from error
+
+    def _validate_csv_region(self, path: Path, first: SchoolHolidayRow) -> None:
         if first.country_code != self.country_code or first.subdivision_code != self.subdivision_code:
             msg = (
                 f"{path} was exported for country {first.country_code} and subdivision {first.subdivision_code}, "
                 f"but country {self.country_code} and subdivision {self.subdivision_code} are configured."
             )
             raise ConfigurationError(msg)
+
+    def _holidays_from_csv_rows(self, path: Path, rows: list[SchoolHolidayRow]) -> list[SchoolHolidayPeriod]:
         holidays: list[SchoolHolidayPeriod] = []
         for row in rows:
             if row.start_date is None or row.end_date is None or row.name is None:
@@ -585,7 +603,7 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
                     group_code=row.group_code,
                 )
             )
-        self._set_fitted_state(holidays, covered_from=first.covered_from, covered_until=first.covered_until)
+        return holidays
 
     def _set_fitted_state(
         self,
@@ -613,6 +631,27 @@ class SchoolHolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
             valid_to=end,
             subdivision_code=self.subdivision_code,
         )
+
+    def _date_bounds(self, data: TimeSeriesDataset) -> tuple[date | None, date | None]:
+        bounds = collect_if_lazy(
+            data.data.select(
+                nw.col(data.index_name).dt.to_string(format="%Y-%m-%d").min().alias("first_date"),
+                nw.col(data.index_name).dt.to_string(format="%Y-%m-%d").max().alias("last_date"),
+            )
+        )
+        first_date = cast(list[str | None], bounds.get_column("first_date").to_list())[0]
+        last_date = cast(list[str | None], bounds.get_column("last_date").to_list())[0]
+        first_date = date.fromisoformat(first_date) if first_date is not None else None
+        last_date = date.fromisoformat(last_date) if last_date is not None else None
+        return first_date, last_date
+
+    @staticmethod
+    def _add_years(value: date, years: int) -> date:
+        year = value.year + years
+        try:
+            return value.replace(year=year)
+        except ValueError:
+            return value.replace(year=year, day=28)
 
     @staticmethod
     def _assign_groups(periods: list[SchoolHolidayPeriod]) -> list[SchoolHolidayPeriod]:

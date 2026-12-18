@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Self, override
 
+import narwhals as nw
 from pydantic import Field
 
 from openstef_beam.backtesting.backtest_forecaster.mixins import (
@@ -144,8 +145,12 @@ class FoundationModelBacktestForecaster(BaseModel, BacktestBatchForecasterMixin,
             available_before=data.horizon,
         )
 
-        target = window.data[self.workflow.model.target_column]
-        if target[target.index < data.horizon].notna().sum() == 0:
+        target_history = window.data.filter(nw.col(window.index_name) < data.horizon).select(
+            nw.col(self.workflow.model.target_column).fill_nan(None).count().alias("observed_target_count")
+        )
+        if isinstance(target_history, nw.LazyFrame):
+            target_history = target_history.collect()
+        if target_history.item() == 0:
             return None
         return window
 

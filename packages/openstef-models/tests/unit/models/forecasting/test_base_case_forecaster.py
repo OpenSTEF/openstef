@@ -80,14 +80,14 @@ def test_base_case_forecaster__fit_predict(
     assert base_case_forecaster.is_fitted
     assert isinstance(result, ForecastDataset)
 
-    pd.testing.assert_index_equal(
-        result.index, sample_forecast_input_dataset.create_forecast_range(base_case_forecaster.max_horizon)
-    )
+    expected_index = sample_forecast_input_dataset.create_forecast_range(base_case_forecaster.max_horizon)
+    assert result.index.to_list() == expected_index
 
+    native_result = result.to_native()
     expected_columns = [q.format() for q in base_case_forecaster.quantiles]
-    assert list(result.data.columns) == expected_columns
+    assert result.feature_names == expected_columns
 
-    actual_values = result.data.iloc[0]
+    actual_values = native_result[expected_columns].iloc[0]
     for col in expected_columns:
         assert not pd.isna(actual_values[col])
 
@@ -102,7 +102,7 @@ def test_base_case_forecaster__weekly_pattern_repetition(
 
     # Assert - Simple check: Are we getting 300s (correct) or 200s (wrong)?
     np.testing.assert_array_equal(
-        actual=result.median_series.iloc[[0, 1, 23]].to_numpy(),
+        actual=result.median_series.to_numpy()[[0, 1, 23]],
         desired=np.array([300.0, 301.0, 323.0]),
     )
 
@@ -188,12 +188,13 @@ def test_base_case_forecaster__fallback_lag_usage():
 
     # Assert
     assert len(result.data) > 0
-    assert not result.data["quantile_P50"].isna().all()
+    native_result = result.to_native()
+    assert not native_result["quantile_P50"].isna().all()
     assert forecaster.is_fitted
     assert isinstance(result, ForecastDataset)
 
     # Verify fallback lag is used - predictions should use Week 2 data (200.0 + hour pattern)
-    median_predictions = result.data["quantile_P50"]
+    median_predictions = native_result["quantile_P50"]
 
     # Check that we're getting values from Week 2 range (200-223) not Week 1 (100-123)
     assert all(median_predictions >= 200.0), "Should use Week 2 data (≥200)"
@@ -221,7 +222,7 @@ def test_base_case_forecaster__different_frequencies(base_case_forecaster: BaseC
     # Assert
     assert result.sample_interval == timedelta(minutes=30)
     assert len(result.data) > 0
-    assert not result.median_series.isna().all()
+    assert not np.isnan(result.median_series.to_numpy()).all()
 
 
 @pytest.mark.parametrize(
@@ -261,7 +262,7 @@ def test_base_case_forecaster__different_lag_configurations(primary_lag: timedel
 
     # Assert
     assert len(result.data) > 0
-    assert not result.data["quantile_P50"].isna().all()
+    assert not result.to_native()["quantile_P50"].isna().all()
 
 
 @pytest.mark.parametrize("quantile", [Quantile(0.1), Quantile(0.5), Quantile(0.9)])
@@ -282,3 +283,19 @@ def test_base_case_forecaster__feature_importances(quantile: Quantile):
     assert list(result.index) == ["load"]
     assert list(result.columns) == [quantile.format()]
     np.testing.assert_equal(result.to_numpy(), 1.0)
+
+
+def test_base_case_forecaster__predict_contributions_uses_canonical_input(
+    sample_forecast_input_dataset: ForecastInputDataset,
+):
+    # Arrange
+    forecaster = BaseCaseForecaster(horizons=[LeadTime(timedelta(hours=1))])
+
+    # Act
+    contributions = forecaster.predict_contributions(sample_forecast_input_dataset)
+
+    # Assert
+    input_index = pd.DatetimeIndex(sample_forecast_input_dataset.index.to_list())
+    expected_index = input_index[input_index >= pd.Timestamp(sample_forecast_input_dataset.forecast_start)]
+    assert contributions.index.to_list() == expected_index.to_list()
+    assert contributions.to_native()["bias"].eq(1.0).all()

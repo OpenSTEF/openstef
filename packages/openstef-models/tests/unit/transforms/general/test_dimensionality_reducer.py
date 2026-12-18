@@ -5,8 +5,10 @@
 from datetime import datetime, timedelta
 from typing import Literal
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from openstef_core.datasets import TimeSeriesDataset
@@ -113,3 +115,36 @@ def test_dimensionality_reduction_with_custom_parameters(
     # Verify method-specific parameters are set correctly
     if method in {"factor_analysis", "fastica"}:
         assert transform.max_iter == method_params.get("max_iter", 1000)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_dimensionality_reducer_preserves_polars_backend(lazy: bool) -> None:
+    # Arrange
+    timestamps = pd.date_range("2025-01-01", periods=5, freq="h")
+    native_data = pl.DataFrame(
+        {
+            "timestamp": timestamps.to_list(),
+            "load": [10.0, 12.0, 11.0, 15.0, 14.0],
+            "feature1": [0.0, 1.0, 2.0, 3.0, 4.0],
+            "feature2": [1.0, 3.0, 2.0, 5.0, 4.0],
+            "feature3": [5.0, 2.0, 4.0, 1.0, 3.0],
+        }
+    )
+    data = native_data.lazy() if lazy else native_data
+    dataset = TimeSeriesDataset(data, timedelta(hours=1))
+    transform = DimensionalityReducer(
+        selection=FeatureSelection(include={"feature1", "feature2", "feature3"}),
+        n_components=2,
+    )
+
+    # Act
+    transform.fit(dataset)
+    result = transform.transform(dataset)
+
+    # Assert
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    assert result.data.implementation.value == "polars"
+    native_result = result.to_native(collect=True)
+    assert isinstance(native_result, pl.DataFrame)
+    assert native_result.columns == ["timestamp", "load", "component_1", "component_2"]
+    assert native_result.height == len(timestamps)

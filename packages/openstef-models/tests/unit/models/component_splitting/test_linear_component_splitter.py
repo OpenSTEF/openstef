@@ -61,7 +61,7 @@ def test_linear_component_splitter__predict_returns_correct_components(
     assert EnergyComponentType.OTHER in result.data.columns
 
     # Check that result has same index as input
-    pd.testing.assert_index_equal(result.data.index, sample_timeseries_dataset.data.index)
+    assert result.index.to_list() == sample_timeseries_dataset.index.to_list()
 
     # Check that components are negative
     assert (result.data[EnergyComponentType.SOLAR] <= 0).all()
@@ -87,6 +87,7 @@ def test_linear_component_splitter__create_input_features(
     assert list(input_features.columns) == expected_columns
 
     # Check that values match input data
-    assert (input_features["radiation"] == sample_timeseries_dataset.data["radiation"]).all()
-    assert (input_features["windspeed_100m"] == sample_timeseries_dataset.data["windspeed_100m"]).all()
-    assert (input_features["total_load"] == sample_timeseries_dataset.data["load"]).all()
+    native_data = sample_timeseries_dataset.to_native()
+    assert list(input_features["radiation"]) == list(native_data["radiation"])
+    assert list(input_features["windspeed_100m"]) == list(native_data["windspeed_100m"])
+    assert list(input_features["total_load"]) == list(native_data["load"])

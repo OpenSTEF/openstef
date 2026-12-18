@@ -17,14 +17,17 @@ from datetime import timezone as dt_timezone
 from decimal import Decimal
 from enum import StrEnum
 from functools import total_ordering
-from typing import Any, Literal, Self, cast, override
+from typing import TYPE_CHECKING, Any, Literal, Self, cast, override
 from zoneinfo import ZoneInfo
 
-import pandas as pd
+import narwhals as nw
 from pydantic import GetCoreSchemaHandler, TypeAdapter, ValidationInfo
 from pydantic_core import CoreSchema, core_schema
 
 from openstef_core.base_model import PydanticStringPrimitive
+
+if TYPE_CHECKING:
+    from narwhals.typing import IntoSeries
 
 
 @total_ordering
@@ -267,34 +270,20 @@ class AvailableAt(PydanticStringPrimitive):
             return aware.astimezone(date.tzinfo)
         return naive_result
 
-    def apply_index(self, index: pd.DatetimeIndex) -> pd.DatetimeIndex:
-        """Vectorized version of :meth:`apply` for a pandas DatetimeIndex.
+    def apply_index(self, index: nw.Series[IntoSeries]) -> nw.Series[IntoSeries]:
+        """Apply the availability offset to each timestamp in a Narwhals Series.
 
-        Same timezone logic as :meth:`apply`: the time-of-day is
-        interpreted in ``self.tzinfo`` (falls back to ``index.tz``),
-        then converted back to the index's timezone.
+        The result preserves the input Series name and backend. Timestamp and timezone
+        handling follows :meth:`apply` for every value.
 
         Args:
-            index: DatetimeIndex of reference dates.
+            index: Narwhals Series of reference timestamps.
 
         Returns:
-            DatetimeIndex of cutoff timestamps, in the same timezone as *index*.
+            Narwhals Series of cutoff timestamps in the input timezone.
         """
-        source_tz = self.tzinfo
-        data_tz = index.tz
-
-        work_index = index.tz_convert(source_tz) if source_tz is not None and data_tz is not None else index
-
-        cutoff = work_index.floor("D") + pd.Timedelta(
-            days=self.day_offset,
-            hours=self.time_of_day.hour,
-            minutes=self.time_of_day.minute,
-        )
-
-        if source_tz is not None and data_tz is not None:
-            cutoff = cutoff.tz_convert(data_tz)
-
-        return cutoff
+        cutoffs = [self.apply(timestamp) for timestamp in index.to_list()]
+        return nw.new_series(index.name, cutoffs, backend=index.implementation)
 
 
 class Quantile(float):

@@ -70,7 +70,8 @@ def test_constant_quantile_forecaster__fit_predict(
     assert len(result.data) == 7  # Only forecasts after forecast_start (2025-01-01T02:00:00)
 
     expected_p10, expected_median, expected_p90 = expected_quantile_values
-    actual_values = result.data.iloc[0]  # First forecast row
+    quantile_columns = [quantile.format() for quantile in forecaster.quantiles]
+    actual_values = result.to_native()[quantile_columns].iloc[0]  # First forecast row
     assert np.isfinite(actual_values).all()
     assert math.isclose(actual_values["quantile_P10"], expected_p10)
     assert math.isclose(actual_values["quantile_P50"], expected_median)
@@ -107,6 +108,22 @@ def test_constant_quantile_forecaster__predict_not_fitted_raises_error(
     # Act & Assert
     with pytest.raises(NotFittedError, match="ConstantQuantileForecaster"):
         forecaster.predict(input_dataset)
+
+
+def test_constant_quantile_forecaster__predict_contributions_uses_canonical_input(
+    sample_forecaster: ConstantQuantileForecaster,
+):
+    # Arrange
+    input_dataset = create_forecast_input_dataset([100.0, 110.0, 120.0, 130.0, 140.0])
+
+    # Act
+    contributions = sample_forecaster.predict_contributions(input_dataset)
+
+    # Assert
+    expected_index = pd.DatetimeIndex(input_dataset.index.to_list())
+    expected_index = expected_index[expected_index >= pd.Timestamp(input_dataset.forecast_start)]
+    assert contributions.index.to_list() == expected_index.to_list()
+    assert contributions.to_native()["bias"].eq(1.0).all()
 
 
 @pytest.mark.parametrize(

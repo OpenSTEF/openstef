@@ -79,4 +79,4 @@ def test_selector__selects_specified_features(
     # Assert
     assert set(transformed.feature_names) == expected_features
     for feature in expected_features:
-        pd.testing.assert_series_equal(transformed.data[feature], dataset.data[feature])
+        pd.testing.assert_series_equal(transformed.to_native()[feature], dataset.to_native()[feature])

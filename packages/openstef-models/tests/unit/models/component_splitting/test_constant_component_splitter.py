@@ -83,19 +83,20 @@ def test_constant_component_splitter__predict_splits_correctly(
     assert EnergyComponentType.OTHER in result.data.columns
 
     # Check that ratios are applied correctly
-    original_load = sample_timeseries_dataset.data["load"]
+    original_load = sample_timeseries_dataset.to_native()["load"]
+    native_result = result.to_native()
     expected_solar = pd.Series([50.0, 100.0, 150.0, 200.0], index=original_load.index)
     expected_wind = pd.Series([25.0, 50.0, 75.0, 100.0], index=original_load.index)
     expected_other = pd.Series([25.0, 50.0, 75.0, 100.0], index=original_load.index)
-    pd.testing.assert_series_equal(result.data[EnergyComponentType.SOLAR], expected_solar, check_names=False)
-    pd.testing.assert_series_equal(result.data[EnergyComponentType.WIND], expected_wind, check_names=False)
-    pd.testing.assert_series_equal(result.data[EnergyComponentType.OTHER], expected_other, check_names=False)
+    pd.testing.assert_series_equal(native_result[EnergyComponentType.SOLAR], expected_solar, check_names=False)
+    pd.testing.assert_series_equal(native_result[EnergyComponentType.WIND], expected_wind, check_names=False)
+    pd.testing.assert_series_equal(native_result[EnergyComponentType.OTHER], expected_other, check_names=False)
 
     # Verify components sum back to original (within floating point precision)
     reconstructed = (
-        result.data[EnergyComponentType.SOLAR]
-        + result.data[EnergyComponentType.WIND]
-        + result.data[EnergyComponentType.OTHER]
+        native_result[EnergyComponentType.SOLAR]
+        + native_result[EnergyComponentType.WIND]
+        + native_result[EnergyComponentType.OTHER]
     )
     pd.testing.assert_series_equal(reconstructed, original_load, check_names=False)
 
@@ -119,7 +120,7 @@ def test_constant_component_splitter__known_solar_park():
     result = splitter.predict(dataset)
 
     # Solar component should equal load
-    pd.testing.assert_series_equal(result.data[EnergyComponentType.SOLAR], dataset.data["load"], check_names=False)
+    pd.testing.assert_series_equal(result.to_native()[EnergyComponentType.SOLAR], dataset.to_native()["load"], check_names=False)
 
 
 def test_constant_component_splitter__known_wind_farm():
@@ -141,4 +142,4 @@ def test_constant_component_splitter__known_wind_farm():
     result = splitter.predict(dataset)
 
     # Wind component should equal load
-    pd.testing.assert_series_equal(result.data[EnergyComponentType.WIND], dataset.data["load"], check_names=False)
+    pd.testing.assert_series_equal(result.to_native()[EnergyComponentType.WIND], dataset.to_native()["load"], check_names=False)

@@ -75,10 +75,10 @@ def test_outlier_handler__clip_behavior(
             "B": expected_b,
             "C": [150.0, 350.0],
         },
-        index=test_dataset.index,
+        index=pd.DatetimeIndex(test_dataset.index.to_list(), name=test_dataset.index.name),
     )
 
-    pd.testing.assert_frame_equal(transformed_dataset.data, expected_df)
+    pd.testing.assert_frame_equal(transformed_dataset.to_pandas(), expected_df)
 
 
 @pytest.mark.parametrize(
@@ -117,12 +117,13 @@ def test_outlier_handler__nan_behavior(
             "B": expected_b,
             "C": [150.0, 350.0],
         },
-        index=test_dataset.index,
+        index=pd.DatetimeIndex(test_dataset.index.to_list(), name=test_dataset.index.name),
     )
 
     # Compare only the feature columns (sentinel columns are tested separately)
-    feature_cols = [c for c in transformed_dataset.data.columns if not c.startswith(OUTLIER_NAN_MASK_PREFIX)]
-    pd.testing.assert_frame_equal(transformed_dataset.data[feature_cols], expected_df)
+    native_result = transformed_dataset.to_pandas()
+    feature_cols = [c for c in native_result.columns if not c.startswith(OUTLIER_NAN_MASK_PREFIX)]
+    pd.testing.assert_frame_equal(native_result[feature_cols], expected_df)
 
 
 def test_outlier_handler__handles_missing_features(
@@ -145,10 +146,10 @@ def test_outlier_handler__handles_missing_features(
     # A is clipped, C unchanged, missing B is ignored
     expected_df = pd.DataFrame(
         {"A": [1.0, 3.0], "C": [150.0, 350.0]},  # A clipped, C unchanged
-        index=test_dataset.index,
+        index=pd.DatetimeIndex(test_dataset.index.to_list(), name=test_dataset.index.name),
     )
 
-    pd.testing.assert_frame_equal(transformed_dataset.data, expected_df)
+    pd.testing.assert_frame_equal(transformed_dataset.to_pandas(), expected_df)
 
 
 def test_outlier_handler__transform_without_fit(test_dataset: TimeSeriesDataset):
@@ -190,14 +191,13 @@ def test_outlier_handler__nan_action_adds_sentinel_columns():
     result = handler.transform(test_dataset)
 
     # Assert - sentinel column exists for load (has outliers)
-    assert f"{OUTLIER_NAN_MASK_PREFIX}load__" in result.data.columns
-    mask = result.data[f"{OUTLIER_NAN_MASK_PREFIX}load__"]
-    assert mask.iloc[0] is np.bool_(False)  # 105.0 is within range
-    assert mask.iloc[1] is np.bool_(True)  # 500.0 is outlier
-    assert mask.iloc[2] is np.bool_(True)  # -200.0 is outlier
+    native_result = result.to_native()
+    assert f"{OUTLIER_NAN_MASK_PREFIX}load__" in native_result.columns
+    mask = native_result[f"{OUTLIER_NAN_MASK_PREFIX}load__"]
+    assert mask.tolist() == [False, True, True]
 
     # Sentinel column for temp should NOT exist (no outliers in temp)
-    assert f"{OUTLIER_NAN_MASK_PREFIX}temp__" not in result.data.columns
+    assert f"{OUTLIER_NAN_MASK_PREFIX}temp__" not in native_result.columns
 
     # Sentinel columns are excluded from feature_names (internal columns convention)
     assert f"{OUTLIER_NAN_MASK_PREFIX}load__" not in result.feature_names
@@ -231,5 +231,5 @@ def test_outlier_handler__clip_action_does_not_add_sentinel_columns():
     result = handler.transform(test_dataset)
 
     # Assert - no sentinel columns for clip action
-    sentinel_cols = [c for c in result.data.columns if c.startswith(OUTLIER_NAN_MASK_PREFIX)]
+    sentinel_cols = [c for c in result.to_native().columns if c.startswith(OUTLIER_NAN_MASK_PREFIX)]
     assert sentinel_cols == []

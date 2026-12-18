@@ -94,4 +94,4 @@ def test_fitted_pickle_using_legacy_class_path_restores_predictions() -> None:
     assert restored.is_fitted
     assert not restored.add_quantiles_from_std
     pd.testing.assert_frame_equal(restored.standard_deviation, transform.standard_deviation)
-    pd.testing.assert_frame_equal(actual.data, expected.data)
+    pd.testing.assert_frame_equal(actual.to_native(), expected.to_native(), check_freq=False)

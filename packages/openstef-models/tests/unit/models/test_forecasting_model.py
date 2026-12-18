@@ -150,8 +150,9 @@ def test_forecasting_model__predict(sample_timeseries_dataset: TimeSeriesDataset
     assert result.sample_interval == sample_timeseries_dataset.sample_interval
     assert result.quantiles == [Quantile(0.5)]
     assert result.forecast_start >= forecast_start
-    assert not result.data.empty
-    assert not result.data.isna().any().any()
+    native_result = result.to_pandas()
+    assert not native_result.empty
+    assert not native_result.isna().any().any()
 
 
 def test_forecasting_model__predict__raises_error_when_not_fitted(sample_timeseries_dataset: TimeSeriesDataset):
@@ -257,10 +258,12 @@ def test_restore_target__preserves_outlier_nans_via_sentinel():
     # - Rows 1, 3: remain NaN (outlier, sentinel=True)
     # - Row 4: restored to 500.0 (sentinel=False, so original value is used)
     # - Row 5: remains NaN (original is NaN)
-    expected = pd.Series([100.0, np.nan, 300.0, np.nan, 500.0, np.nan, 700.0], index=index, name="load")
-    pd.testing.assert_series_equal(result.data["load"], expected)
+    expected = pd.Series(
+        [100.0, np.nan, 300.0, np.nan, 500.0, np.nan, 700.0], index=index.rename("timestamp"), name="load"
+    )
+    pd.testing.assert_series_equal(result.to_pandas()["load"], expected, check_freq=False)
     # Sentinel column should be removed
-    assert f"{OUTLIER_NAN_MASK_PREFIX}load__" not in result.data.columns
+    assert f"{OUTLIER_NAN_MASK_PREFIX}load__" not in result.feature_names
 
 
 def test_restore_target__does_not_preserve_nan_without_sentinel():
@@ -278,8 +281,8 @@ def test_restore_target__does_not_preserve_nan_without_sentinel():
     result = restore_target(dataset=preprocessed_dataset, original_dataset=original_dataset, target_column="load")
 
     # Assert - ALL values should be restored from original (NaN NOT preserved without sentinel)
-    expected = pd.Series([100.0, 200.0, 300.0, 400.0, 500.0], index=index, name="load")
-    pd.testing.assert_series_equal(result.data["load"], expected)
+    expected = pd.Series([100.0, 200.0, 300.0, 400.0, 500.0], index=index.rename("timestamp"), name="load")
+    pd.testing.assert_series_equal(result.to_pandas()["load"], expected, check_freq=False)
 
 
 def test_restore_target__adds_target_when_not_present():
@@ -297,8 +300,8 @@ def test_restore_target__adds_target_when_not_present():
     result = restore_target(dataset=prediction_dataset, original_dataset=original_dataset, target_column="load")
 
     # Assert - target column should be added with original values
-    expected = pd.Series([100.0, 200.0, 300.0], index=index, name="load")
-    pd.testing.assert_series_equal(result.data["load"], expected)
+    expected = pd.Series([100.0, 200.0, 300.0], index=index.rename("timestamp"), name="load")
+    pd.testing.assert_series_equal(result.to_pandas()["load"], expected, check_freq=False)
 
 
 class _CountingForecaster(SimpleForecaster):
@@ -337,7 +340,7 @@ class _CountingForecaster(SimpleForecaster):
                             quantile.format(): [forecast_values[quantile]] * len(item.index)
                             for quantile in self.quantiles
                         },
-                        index=item.index,
+                        index=pd.DatetimeIndex(item.index.to_list()),
                     ),
                     item.sample_interval,
                     item.forecast_start,

@@ -67,7 +67,7 @@ class SimpleTestForecaster(Forecaster):
             raise RuntimeError("Model not fitted")
         forecast_data = pd.DataFrame(
             {quantile.format(): [self._median_value] * len(data.index) for quantile in self.quantiles},
-            index=data.index,
+            index=pd.DatetimeIndex(data.index.to_list()),
         )
         return ForecastDataset(forecast_data, data.sample_interval, data.forecast_start)
 
@@ -105,10 +105,11 @@ class SimpleTestCombiner(ForecastCombiner):
         data: EnsembleForecastDataset,
         additional_features: ForecastInputDataset | None = None,
     ) -> ForecastDataset:
-        combined_data = pd.DataFrame(index=data.data.index)
+        ensemble_data = data.to_pandas()
+        combined_data = pd.DataFrame(index=pd.DatetimeIndex(ensemble_data.index.to_list()))
         for quantile in self.quantiles:
-            quantile_cols = [col for col in data.data.columns if col.endswith(quantile.format())]
-            combined_data[quantile.format()] = data.data[quantile_cols].mean(axis=1)
+            quantile_cols = [col for col in ensemble_data.columns if col.endswith(quantile.format())]
+            combined_data[quantile.format()] = ensemble_data[quantile_cols].mean(axis=1)
         return ForecastDataset(
             data=combined_data, sample_interval=data.sample_interval, forecast_start=data.forecast_start
         )
@@ -129,7 +130,7 @@ class SimpleTestCombiner(ForecastCombiner):
         data: EnsembleForecastDataset,
         additional_features: ForecastInputDataset | None = None,
     ) -> TimeSeriesDataset:
-        return TimeSeriesDataset(pd.DataFrame(index=data.data.index), data.sample_interval)
+        return TimeSeriesDataset(pd.DataFrame(index=pd.DatetimeIndex(data.index.to_list())), data.sample_interval)
 
 
 # --- Fixtures ---

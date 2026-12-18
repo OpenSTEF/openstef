@@ -284,5 +284,5 @@ def test_load_operations_delegate_to_local_storage(
     assert s3_storage.has_evaluation_output(target)
 
     # Verify data integrity
-    pd.testing.assert_frame_equal(loaded_predictions.data, predictions.data, check_freq=False)
+    pd.testing.assert_frame_equal(loaded_predictions.to_pandas(), predictions.to_pandas(), check_freq=False)
     assert len(loaded_evaluation.subset_reports) == len(evaluation_report.subset_reports)

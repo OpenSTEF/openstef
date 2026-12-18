@@ -12,7 +12,7 @@ reports to/from disk for analysis and comparison across different model versions
 from pathlib import Path
 from typing import Self
 
-import pandas as pd
+import narwhals as nw
 from pydantic import TypeAdapter, field_validator
 
 from openstef_beam.evaluation.models.subset import SubsetMetric
@@ -20,7 +20,6 @@ from openstef_beam.evaluation.models.window import Filtering
 from openstef_core.base_model import BaseModel
 from openstef_core.datasets import ForecastDataset
 from openstef_core.datasets.validation import validate_required_columns
-from openstef_core.utils import not_none
 
 
 class EvaluationSubsetReport(BaseModel):
@@ -80,21 +79,22 @@ class EvaluationSubsetReport(BaseModel):
         """Returns all SubsetMetrics with window != 'global'."""
         return [metric for metric in self.metrics if metric.window != "global"]
 
-    def get_measurements(self) -> pd.Series:
-        """Extract measurements Series from the report for the given target.
+    def get_measurements(self) -> nw.DataFrame | nw.LazyFrame:
+        """Extract target measurements with their timestamps as a Narwhals frame.
 
         Returns:
-            Ground truth measurements as a pandas Series.
+            Frame containing the timestamp and target columns.
         """
-        return not_none(self.subset.target_series)
+        return self.subset.data.select([self.subset.index_name, self.subset.target_column])
 
-    def get_quantile_predictions(self) -> pd.DataFrame:
-        """Extract forecasted quantiles from the report.
+    def get_quantile_predictions(self) -> nw.DataFrame | nw.LazyFrame:
+        """Extract quantile predictions with their timestamps as a Narwhals frame.
 
         Returns:
-            Dataset containing forecasted quantile predictions.
+            Frame containing the timestamp and quantile columns.
         """
-        return self.subset.quantiles_data
+        quantile_columns = [quantile.format() for quantile in self.subset.quantiles]
+        return self.subset.data.select([self.subset.index_name, *quantile_columns])
 
 
 class EvaluationReport(BaseModel):

@@ -5,17 +5,20 @@
 """Helper functions shared between evaluation metric providers."""
 
 import math
+from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
+import narwhals as nw
 import numpy as np
 import numpy.typing as npt
-import pandas as pd
+from narwhals.typing import IntoSeries
 
 from openstef_beam.evaluation.models.subset import QuantileMetricsDict
 from openstef_beam.evaluation.models.window import Filtering
 from openstef_core.datasets import ForecastDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.types import AvailableAt, Quantile
 
 type SymmetricQuantileMetric = Callable[..., float]
@@ -23,8 +26,8 @@ type ReferenceForecastBuilder = Callable[..., ForecastDataset]
 
 
 def rolling_quantile_reference_forecast(
-    measurements: pd.Series,
-    index: pd.DatetimeIndex,
+    measurements: nw.DataFrame | nw.LazyFrame,
+    index: nw.Series[IntoSeries],
     sample_interval: timedelta,
     quantiles: list[Quantile],
     *,
@@ -32,21 +35,51 @@ def rolling_quantile_reference_forecast(
     context_length: timedelta,
     minimum_coverage: float,
 ) -> ForecastDataset:
-    """Build a rolling quantile forecast from sorted, NaN-free measurements."""
-    cutoffs = (
-        reference_filtering.apply_index(index)
-        if isinstance(reference_filtering, AvailableAt)
-        else index - reference_filtering.value
+    """Build time-based rolling quantiles from timestamped Narwhals Series.
+
+    Windows use the open-left, closed-right interval ``(cutoff - context_length, cutoff]``,
+    matching pandas' time-based rolling-window semantics.
+    """
+    target_timestamps = index.to_list()
+    if isinstance(reference_filtering, AvailableAt):
+        cutoff_timestamps = reference_filtering.apply_index(index).to_list()
+    else:
+        cutoff_timestamps = [timestamp - reference_filtering.value for timestamp in target_timestamps]
+
+    measurement_frame = collect_if_lazy(measurements)
+    measurement_columns = [column for column in measurement_frame.columns if column != "timestamp"]
+    if len(measurement_columns) != 1:
+        raise ValueError("Reference measurements must contain one value column besides 'timestamp'.")
+    measurement_index = measurement_frame.get_column("timestamp").to_list()
+    measurement_values = measurement_frame.get_column(measurement_columns[0]).to_list()
+    measurement_pairs = sorted(
+        (timestamp, float(value))
+        for timestamp, value in zip(measurement_index, measurement_values, strict=True)
+        if value is not None and not math.isnan(float(value))
     )
-    context = measurements.loc[cutoffs.min() - context_length : cutoffs.max()]
-    # Rolling windows end at existing index points, so add the cutoffs as NaN points.
-    context = context.reindex(context.index.union(cutoffs.unique()))
-    rolling = context.rolling(
-        window=context_length,
-        min_periods=math.ceil(minimum_coverage * context_length / sample_interval),
+    measurement_timestamps = [timestamp for timestamp, _ in measurement_pairs]
+    measurement_values = [value for _, value in measurement_pairs]
+    minimum_periods = math.ceil(minimum_coverage * context_length / sample_interval)
+    quantile_values: dict[str, list[float]] = {quantile.format(): [] for quantile in quantiles}
+
+    for cutoff in cutoff_timestamps:
+        window_start = bisect_right(measurement_timestamps, cutoff - context_length)
+        window_end = bisect_right(measurement_timestamps, cutoff)
+        values_in_window = measurement_values[window_start:window_end]
+        if not values_in_window or len(values_in_window) < minimum_periods:
+            for values in quantile_values.values():
+                values.append(float("nan"))
+            continue
+
+        values_by_quantile = np.quantile(values_in_window, [float(quantile) for quantile in quantiles])
+        for quantile, value in zip(quantiles, values_by_quantile, strict=True):
+            quantile_values[quantile.format()].append(float(value))
+
+    reference_data = nw.from_dict(
+        {"timestamp": target_timestamps, **quantile_values},
+        backend=index.implementation,
     )
-    reference = pd.DataFrame({quantile.format(): rolling.quantile(quantile) for quantile in quantiles})
-    return ForecastDataset(data=reference.loc[cutoffs].set_axis(index), sample_interval=sample_interval)
+    return ForecastDataset(data=reference_data, sample_interval=sample_interval)
 
 
 def compute_symmetric_quantile_metrics(

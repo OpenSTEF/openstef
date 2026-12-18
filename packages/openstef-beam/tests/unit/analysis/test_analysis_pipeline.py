@@ -7,6 +7,7 @@
 from datetime import timedelta
 from typing import Any, override
 
+import narwhals as nw
 import pandas as pd
 import pytest
 from pydantic import Field
@@ -83,6 +84,26 @@ def evaluation_report(evaluation_subset_report: EvaluationSubsetReport) -> Evalu
         filtering=LeadTime.from_string("PT2H"), subset=create_empty_evaluation_subset(), metrics=[]
     )
     return EvaluationReport(subset_reports=[evaluation_subset_report, subset2])
+
+
+def test_subset_report_accessors_return_timestamped_narwhals_frames(
+    evaluation_subset_report: EvaluationSubsetReport,
+) -> None:
+    # Arrange
+    expected_timestamps = evaluation_subset_report.subset.index.to_list()
+
+    # Act
+    measurements = evaluation_subset_report.get_measurements()
+    quantile_predictions = evaluation_subset_report.get_quantile_predictions()
+
+    # Assert
+    assert isinstance(measurements, nw.DataFrame)
+    assert measurements.columns == ["timestamp", "load"]
+    assert measurements.get_column("timestamp").to_list() == expected_timestamps
+    assert measurements.get_column("load").to_list() == [0.0]
+    assert isinstance(quantile_predictions, nw.DataFrame)
+    assert quantile_predictions.columns == ["timestamp", "quantile_P50"]
+    assert quantile_predictions.get_column("quantile_P50").to_list() == [0.0]
 
 
 def test_run_filters_unsupported_aggregations(

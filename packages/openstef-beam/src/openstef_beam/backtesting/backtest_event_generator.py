@@ -12,7 +12,6 @@ Acts as the temporal coordinator between data availability and model operations.
 from collections.abc import Iterator
 from datetime import datetime, time, timedelta
 
-import pandas as pd
 from pydantic import Field
 
 from openstef_beam.backtesting.backtest_event import BacktestEvent, BacktestEventBatch
@@ -33,7 +32,7 @@ class BacktestEventGenerator(BaseModel):
     start: datetime
     end: datetime
 
-    index: pd.DatetimeIndex = Field(..., description="Timestamps for the prediction target series.")
+    index: list[datetime] = Field(..., description="Timestamps for the prediction target series.")
     sample_interval: timedelta = Field(..., description="Interval between timestamps.")
 
     predict_interval: timedelta = Field(..., description="Interval between predictions.")
@@ -131,7 +130,7 @@ class BacktestEventGenerator(BaseModel):
 
             training_start = max(
                 current_time - self.forecaster_config.training_context_length,
-                self.index.min().to_pydatetime(),
+                min(self.index),
             )
             training_end = current_time
             if training_start == training_end:
@@ -158,8 +157,8 @@ class BacktestEventGenerator(BaseModel):
             The ratio of available data points to expected data points.
         """
         num_window_samples = (end - start) / self.sample_interval
-        coverage = self.index[(self.index >= pd.Timestamp(start)) & (self.index < pd.Timestamp(end))]
-        return len(coverage) / num_window_samples
+        coverage = sum(start <= timestamp < end for timestamp in self.index)
+        return coverage / num_window_samples
 
     @staticmethod
     def iterate_batched(events: list[BacktestEvent], batch_size: int | None = None) -> Iterator[BacktestEventBatch]:

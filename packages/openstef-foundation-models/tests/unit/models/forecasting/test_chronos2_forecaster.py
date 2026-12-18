@@ -160,7 +160,7 @@ def test_predict_returns_requested_quantile_columns(forecaster: Chronos2Forecast
 
     # Assert
     expected = [Quantile(0.1).format(), Quantile(0.5).format(), Quantile(0.9).format()]
-    assert list(result.data.columns) == expected
+    assert result.feature_names == expected
 
 
 def test_predict_index_starts_at_forecast_start(forecaster: Chronos2Forecaster) -> None:
@@ -172,7 +172,7 @@ def test_predict_index_starts_at_forecast_start(forecaster: Chronos2Forecaster) 
     result = forecaster.predict(data)
 
     # Assert
-    assert result.data.index[0].to_pydatetime() == data.forecast_start
+    assert result.index[0].to_pydatetime() == data.forecast_start
 
 
 def test_predict_horizon_is_capped_to_requested_lead_time(forecaster: Chronos2Forecaster) -> None:
@@ -280,8 +280,8 @@ def test_predict_batch_preserves_per_series_forecast_start(forecaster: Chronos2F
     first_result, second_result = results
     assert isinstance(first_result, ForecastDataset)
     assert isinstance(second_result, ForecastDataset)
-    assert first_result.data.index[0].to_pydatetime() == first.forecast_start
-    assert second_result.data.index[0].to_pydatetime() == second.forecast_start
+    assert first_result.index[0].to_pydatetime() == first.forecast_start
+    assert second_result.index[0].to_pydatetime() == second.forecast_start
 
 
 def test_supports_batching_is_enabled(forecaster: Chronos2Forecaster) -> None:
@@ -422,8 +422,8 @@ def test_predict_slices_the_target_row_from_grouped_output() -> None:
     assert isinstance(first_result, ForecastDataset)
     assert isinstance(second_result, ForecastDataset)
     median = Quantile(0.5).format()
-    assert first_result.data[median].iloc[0] == pytest.approx(0.0)
-    assert second_result.data[median].iloc[0] == pytest.approx(3.0)
+    assert first_result.to_pandas()[median].iloc[0] == pytest.approx(0.0)
+    assert second_result.to_pandas()[median].iloc[0] == pytest.approx(3.0)
 
 
 class RowIndexBackend:

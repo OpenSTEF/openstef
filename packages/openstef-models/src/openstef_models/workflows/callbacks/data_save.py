@@ -101,7 +101,10 @@ class DataSaveCallback(BaseConfig, ForecastingCallback):
                 )
             except NotImplementedError:
                 return
-            df = pd.concat([contributions.data, result.data.drop(columns=["load"])], axis=1)
+            df = pd.concat(
+                [contributions.to_pandas(), result.to_pandas().drop(columns=["load"])],
+                axis=1,
+            )
             df.to_parquet(path=self.cache_dir / f"contrib_{run_name}_predict.parquet")
 
 

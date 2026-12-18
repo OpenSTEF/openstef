@@ -24,6 +24,7 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.utils.class_weight import compute_sample_weight  # type: ignore[import-untyped]
 
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset, TimeSeriesDataset
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.datasets.validated_datasets import ENSEMBLE_COLUMN_SEP, EnsembleForecastDataset
 from openstef_core.exceptions import InsufficientlyCompleteError, MissingExtraError, NotFittedError
 from openstef_core.mixins.predictor import HyperParams
@@ -223,13 +224,12 @@ class WeightsCombiner(ForecastCombiner):
                 input_data=base_data,
                 additional_features=additional_features,
             )
-            input_data = combined_data.input_data()
-            # Filter labels to match combined_data index (inner join may drop rows)
-            labels = labels.loc[input_data.index]
+            input_data = self._features_as_pandas(combined_data)
+            labels = labels.reindex(pd.DatetimeIndex(combined_data.index.to_list()))
             self._validate_labels(labels=labels, quantile=q)
             encoded_labels = self._label_encoder.transform(labels)
 
-            weights = compute_sample_weight("balanced", encoded_labels) * combined_data.sample_weight_series
+            weights = compute_sample_weight("balanced", encoded_labels) * combined_data.sample_weight_series.to_numpy()
             self._models[q].fit(X=input_data, y=encoded_labels, sample_weight=weights)  # ty: ignore[unresolved-attribute]
             feature_names = list(input_data.columns)
 
@@ -246,8 +246,8 @@ class WeightsCombiner(ForecastCombiner):
         Returns:
             Series with the name of the best-performing forecaster per sample.
         """
-        predictions = data.input_data()
-        y_true = np.asarray(data.target_series)
+        predictions = WeightsCombiner._features_as_pandas(data)
+        y_true = data.target_series.to_numpy()
 
         def _pinball_loss(preds: pd.Series) -> np.ndarray:
             y_pred = np.asarray(preds)
@@ -256,6 +256,13 @@ class WeightsCombiner(ForecastCombiner):
 
         losses = predictions.apply(_pinball_loss)
         return losses.idxmin(axis=1)
+
+    @staticmethod
+    def _features_as_pandas(data: ForecastInputDataset) -> pd.DataFrame:
+        input_frame = collect_if_lazy(data.input_data())
+        features = input_frame.drop(data.index_name).to_pandas()
+        features.index = pd.DatetimeIndex(data.index.to_list())
+        return features
 
     def _validate_labels(self, labels: pd.Series, quantile: Quantile) -> None:
         # Fall back to DummyClassifier when one forecaster dominates — sklearn classifiers need ≥2 classes
@@ -284,7 +291,7 @@ class WeightsCombiner(ForecastCombiner):
         combined = combine_forecast_input_datasets(
             input_data=dataset, additional_features=additional_features, join="left"
         )
-        df = combined.input_data()
+        df = WeightsCombiner._features_as_pandas(combined)
         if df.empty:
             msg = "No base predictions available to combine."
             raise InsufficientlyCompleteError(msg)
@@ -307,7 +314,7 @@ class WeightsCombiner(ForecastCombiner):
         # Weights are already aligned to the full base-prediction index (left join in
         # _prepare_input_data), so valid base forecasts are never zeroed out for rows
         # lacking additional features.
-        predictions = dataset.input_data()
+        predictions = self._features_as_pandas(dataset)
         return nan_aware_weighted_mean(predictions, weights)
 
     @override
@@ -331,7 +338,7 @@ class WeightsCombiner(ForecastCombiner):
         )
         target_series = data.target_series
         if target_series is not None:
-            predictions[data.target_column] = target_series
+            predictions[data.target_column] = target_series.to_numpy()
 
         return ForecastDataset(
             data=predictions,
@@ -362,7 +369,7 @@ class WeightsCombiner(ForecastCombiner):
 
         target_series = data.target_series
         if target_series is not None:
-            contributions[data.target_column] = target_series
+            contributions[data.target_column] = target_series.to_numpy()
 
         return TimeSeriesDataset(data=contributions, sample_interval=data.sample_interval)
 

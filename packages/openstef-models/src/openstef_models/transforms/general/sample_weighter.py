@@ -92,7 +92,7 @@ class SampleWeighter(BaseConfig, TimeSeriesTransform):
         ... )
         >>> transform = SampleWeighter()
         >>> result = transform.fit_transform(dataset)
-        >>> result.data[["load", "sample_weight"]]
+        >>> result.to_native()[["load", "sample_weight"]]
                               load  sample_weight
         timestamp
         2025-01-01 00:00:00   10.0       0.100000

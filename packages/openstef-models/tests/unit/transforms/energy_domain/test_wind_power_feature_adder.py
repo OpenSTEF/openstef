@@ -105,16 +105,18 @@ def test_transform_preserves_original_data() -> None:
 
     # Act
     result = transform.transform(dataset)
+    native_result = result.to_pandas()
+    native_input = dataset.to_pandas()
 
     # Assert
     # All original columns should be preserved
     for col in data.columns:
-        assert col in result.data.columns
-        pd.testing.assert_series_equal(result.data[col], data[col])
+        assert col in native_result.columns
+        pd.testing.assert_series_equal(native_result[col], native_input[col])
 
     # New wind_power column should be added
-    assert "wind_power" in result.data.columns
-    assert len(result.data.columns) == len(data.columns) + 1
+    assert "wind_power" in native_result.columns
+    assert len(native_result.columns) == len(data.columns) + 1
 
 
 def test_wind_power_sigmoid_properties() -> None:
@@ -151,7 +153,7 @@ def test_wind_power_features_preserve_polars_backend_and_match_pandas(lazy: bool
         pd.DataFrame({"windspeed": [0.0, 5.0, 10.0, 20.0], "load": [1.0, 2.0, 3.0, 4.0]}, index=timestamps),
         timedelta(hours=1),
     )
-    expected = WindPowerFeatureAdder().transform(pandas_dataset).data["wind_power"].to_numpy()
+    expected = WindPowerFeatureAdder().transform(pandas_dataset).to_native()["wind_power"].to_numpy()
     native_data = pl.DataFrame(
         {"timestamp": timestamps.to_list(), "windspeed": [0.0, 5.0, 10.0, 20.0], "load": [1.0, 2.0, 3.0, 4.0]}
     )
@@ -161,6 +163,8 @@ def test_wind_power_features_preserve_polars_backend_and_match_pandas(lazy: bool
     result = WindPowerFeatureAdder().transform(TimeSeriesDataset(data, timedelta(hours=1)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
     np.testing.assert_allclose(result_data.get_column("wind_power").to_numpy(), expected)

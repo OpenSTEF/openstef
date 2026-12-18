@@ -7,6 +7,7 @@
 import logging
 from typing import override
 
+import narwhals as nw
 import numpy as np
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -105,10 +106,12 @@ class ConformalizedQuantileCalibrator(BaseModel, Transform[ForecastDataset, Fore
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        predictions = data.data.copy(deep=False)
-        for column, correction in self._corrections.items():
-            if column in predictions.columns:
-                predictions[column] = predictions[column] + correction
+        expressions = [
+            (nw.col(column) + correction).alias(column)
+            for column, correction in self._corrections.items()
+            if column in data.data.columns
+        ]
+        predictions = data.data.with_columns(expressions) if expressions else data.data
         return data._copy_with_data(data=predictions)  # noqa: SLF001 - safe transform copy
 
 

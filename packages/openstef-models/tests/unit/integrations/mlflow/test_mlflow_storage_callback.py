@@ -63,7 +63,7 @@ class SimpleTestForecaster(Forecaster):
 
         forecast_data = pd.DataFrame(
             {quantile.format(): [self._median_value] * len(data.index) for quantile in self.quantiles},
-            index=data.index,
+            index=pd.DatetimeIndex(data.index.to_list()),
         )
         return ForecastDataset(forecast_data, data.sample_interval, data.forecast_start)
 

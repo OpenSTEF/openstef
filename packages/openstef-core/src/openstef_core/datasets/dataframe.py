@@ -2,24 +2,17 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-"""Internal adapters for pandas and Polars dataframe inputs."""
+"""Adapters for native and Narwhals dataframe inputs."""
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import narwhals as nw
-import pandas as pd
+from narwhals.typing import Frame, IntoFrame, IntoSeries
 
-if TYPE_CHECKING:
-    import polars as pl
-
-    type DataFrameType = pd.DataFrame | pl.DataFrame | pl.LazyFrame
-    type SeriesType = pd.Series | pl.Series | pl.LazyFrame
-    type FrameInputType = DataFrameType | nw.DataFrame | nw.LazyFrame
-else:
-    type DataFrameType = object
-    type SeriesType = object
-    type FrameInputType = object
+type DataFrameType = Frame | IntoFrame
+type SeriesType = nw.Series[IntoSeries] | IntoSeries
+type FrameInputType = Frame | IntoFrame
 
 
 def into_narwhals(data: FrameInputType) -> nw.DataFrame | nw.LazyFrame:
@@ -30,21 +23,15 @@ def into_narwhals(data: FrameInputType) -> nw.DataFrame | nw.LazyFrame:
 
 
 def into_narwhals_timeseries(data: FrameInputType) -> tuple[nw.DataFrame | nw.LazyFrame, str]:
-    """Expose a time-series timestamp as a Narwhals column while preserving pandas' native index."""
+    """Return a time-series frame whose timestamps are stored in a regular column."""
     frame = into_narwhals(data)
-    if isinstance(data, (nw.DataFrame, nw.LazyFrame)):
-        if "timestamp" not in frame_columns(frame):
-            raise ValueError("A canonical Narwhals time-series frame must contain a 'timestamp' column.")
-        return frame, "timestamp"
-    if not isinstance(data, pd.DataFrame):
-        return frame, "timestamp"
+    if "timestamp" not in frame_columns(frame):
+        if type(data).__module__.split(".", maxsplit=1)[0] != "pandas":
+            raise ValueError("A time-series frame must contain a 'timestamp' column.")
+        from openstef_core.datasets.pandas_adapter import indexed_frame_to_narwhals
 
-    index_column = "__narwhals_timestamp__"
-    while index_column in frame.columns:
-        index_column = f"_{index_column}"
-    timestamp = nw.new_series(index_column, data.index, backend=frame.implementation)
-    frame = into_narwhals(data.reset_index(drop=True))
-    return frame.with_columns(timestamp), index_column
+        frame = indexed_frame_to_narwhals(data, "timestamp")
+    return frame, "timestamp"
 
 
 def collect_if_lazy(frame: nw.DataFrame | nw.LazyFrame) -> nw.DataFrame:
@@ -60,12 +47,8 @@ def frame_columns(frame: nw.DataFrame | nw.LazyFrame) -> list[str]:
 def hstack_columns(data: FrameInputType, columns: Mapping[str, Sequence[object]]) -> FrameInputType:
     """Append row-aligned columns while preserving the input backend and laziness."""
     frame = into_narwhals(data)
-    is_lazy = isinstance(frame, nw.LazyFrame)
-    frame = collect_if_lazy(frame)
     series = [nw.new_series(name, values, backend=frame.implementation) for name, values in columns.items()]
     result = frame.with_columns(series)
-    if is_lazy:
-        result = result.lazy()
     return result if isinstance(data, (nw.DataFrame, nw.LazyFrame)) else to_native(result)
 
 
@@ -75,19 +58,8 @@ def to_native(frame: nw.DataFrame | nw.LazyFrame) -> DataFrameType:
 
 
 def to_native_timeseries(data: FrameInputType, frame: nw.DataFrame | nw.LazyFrame, index_column: str) -> FrameInputType:
-    """Convert a Narwhals time-series frame back without changing a pandas index."""
-    if isinstance(data, (nw.DataFrame, nw.LazyFrame)):
-        return frame
-    if isinstance(data, pd.DataFrame):
-        timestamps = frame.get_column(index_column).to_list()
-        try:
-            index = pd.DatetimeIndex(timestamps, name="timestamp", freq=data.index.freq)
-        except ValueError:
-            index = pd.DatetimeIndex(timestamps, name="timestamp")
-        frame = frame.drop(index_column)
-        native_frame = cast("pd.DataFrame", to_native(frame))
-        native_frame.index = index
-        return native_frame
+    """Return a transformed frame in its original native backend."""
+    del data, index_column
     return to_native(frame)
 
 

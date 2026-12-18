@@ -14,7 +14,6 @@ from pydantic_extra_types.coordinate import Coordinate, Latitude, Longitude
 
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_core.exceptions import MissingExtraError, TimeSeriesValidationError
-from openstef_core.testing import assert_timeseries_equal
 from openstef_models.transforms.weather_domain import RadiationDerivedFeaturesAdder
 
 pvlib = pytest.importorskip("pvlib")
@@ -75,7 +74,7 @@ def test_transform_missing_column(
     result = basic_transform.transform(sample_dataset_no_radiation)
 
     # Assert
-    assert_timeseries_equal(actual=result, expected=sample_dataset_no_radiation)
+    assert result is sample_dataset_no_radiation
 
 
 def test_transform_raises_error_when_pvlib_not_available(sample_dataset: TimeSeriesDataset):
@@ -140,9 +139,11 @@ def test_transform_preserves_original_data_and_metadata(
     assert len(result.data) == len(sample_dataset.data)
 
     # Check that original features are preserved unchanged
+    native_result = result.to_native()
+    native_input = sample_dataset.to_native()
     for feature in sample_dataset.feature_names:
         assert feature in result.feature_names
-        pd.testing.assert_series_equal(result.data[feature], sample_dataset.data[feature])
+        pd.testing.assert_series_equal(native_result[feature], native_input[feature])
 
 
 def test_transform_with_empty_dataset():
@@ -233,7 +234,7 @@ def test_transform_handles_missing_columns():
     result = transform.transform(dataset)
 
     # Assert
-    assert_timeseries_equal(actual=result, expected=dataset)
+    assert result is dataset
 
 
 @pytest.mark.parametrize(
@@ -261,8 +262,8 @@ def test_pvlib_integration_different_locations(latitude: float, longitude: float
 
     # Assert
     assert isinstance(result, TimeSeriesDataset)
-    assert "dni" in result.data.columns
-    assert "gti" in result.data.columns
+    assert "dni" in result.feature_names
+    assert "gti" in result.feature_names
     assert len(result.data) == len(dataset.data)
 
     # Check that derived values are realistic (should be positive or zero)
@@ -270,9 +271,9 @@ def test_pvlib_integration_different_locations(latitude: float, longitude: float
     assert (result.data["gti"] >= 0).all()
 
     # Verify that the timezone is properly handled
-    assert hasattr(result.data.index, "tz")
-    assert result.data.index.tz is not None  # type: ignore[attr-defined]
-    assert str(result.data.index.tz) == timezone  # type: ignore[attr-defined]
+    result_index = pd.DatetimeIndex(result.index.to_list())
+    assert result_index.tz is not None
+    assert str(result_index.tz) == timezone
 
 
 def test_pvlib_integration_summer_midday():

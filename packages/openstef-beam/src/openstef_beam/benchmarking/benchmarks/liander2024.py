@@ -23,7 +23,7 @@ from openstef_beam.benchmarking.benchmark_pipeline import BenchmarkPipeline
 from openstef_beam.benchmarking.callbacks.base import BenchmarkCallback
 from openstef_beam.benchmarking.models.benchmark_target import BenchmarkTarget
 from openstef_beam.benchmarking.storage.base import BenchmarkStorage
-from openstef_beam.benchmarking.target_provider import SimpleTargetProvider
+from openstef_beam.benchmarking.target_provider import DataFrameMode, SimpleTargetProvider
 from openstef_beam.evaluation import EvaluationConfig, Window
 from openstef_beam.evaluation.metric_providers import (
     MetricProvider,
@@ -56,12 +56,19 @@ class Liander2024TargetProvider(SimpleTargetProvider[BenchmarkTarget, list[Liand
             "Defaults to 2024-02-01, because weather data before this date is incomplete."
         ),
     )
+    target_limit: int | None = Field(
+        default=None,
+        gt=0,
+        description="Maximum number of targets to load, or None to load all targets.",
+    )
 
     @override
     def get_targets(self, filter_args: list[Liander2024Category] | None = None) -> list[BenchmarkTarget]:
         targets = super().get_targets(filter_args)
         if filter_args is not None:
             targets = [t for t in targets if t.group_name in filter_args]
+        if self.target_limit is not None:
+            targets = targets[: self.target_limit]
 
         for target in targets:
             target.train_start = max(target.train_start, self.data_start)
@@ -197,6 +204,7 @@ def create_liander2024_benchmark_runner(
     storage: BenchmarkStorage | None = None,
     callbacks: list[BenchmarkCallback] | None = None,
     target_provider: Liander2024TargetProvider | None = None,
+    dataframe_mode: DataFrameMode = "polars",
     revision: str = "dce7fe9bbae0d62288986fa97fa1ee7e9d3b7044",
 ) -> BenchmarkPipeline[BenchmarkTarget, list[Liander2024Category]]:
     """Create benchmark pipeline for Liander2024 dataset.
@@ -206,6 +214,7 @@ def create_liander2024_benchmark_runner(
         storage: Storage backend for results.
         callbacks: Callbacks to use during benchmarking.
         target_provider: Custom target provider. Creates default if None.
+        dataframe_mode: Backend and materialization mode for Parquet inputs.
         revision: Specific revision of the dataset to use.
 
     Returns:
@@ -238,7 +247,7 @@ def create_liander2024_benchmark_runner(
             ],
         ),
         analysis_config=LIANDER2024_ANALYSIS_CONFIG,
-        target_provider=target_provider or Liander2024TargetProvider(data_dir=data_dir),
+        target_provider=target_provider or Liander2024TargetProvider(data_dir=data_dir, dataframe_mode=dataframe_mode),
         storage=storage,
         callbacks=callbacks,
     )

@@ -4011,7 +4011,7 @@ dev = [
     { name = "moto", extra = ["s3", "server"] },
     { name = "nbconvert" },
     { name = "openstef-beam", extra = ["all"] },
-    { name = "openstef-core", extra = ["benchmark"] },
+    { name = "openstef-core", extra = ["benchmark", "pandas"] },
     { name = "openstef-deployment-examples", extra = ["airflow", "celery", "dagster"] },
     { name = "openstef-docs" },
     { name = "openstef-foundation-models" },
@@ -4042,7 +4042,7 @@ dev-gpu = [
     { name = "moto", extra = ["s3", "server"] },
     { name = "nbconvert" },
     { name = "openstef-beam", extra = ["all"] },
-    { name = "openstef-core", extra = ["benchmark"] },
+    { name = "openstef-core", extra = ["benchmark", "pandas"] },
     { name = "openstef-deployment-examples", extra = ["airflow", "celery", "dagster"] },
     { name = "openstef-docs" },
     { name = "openstef-foundation-models" },
@@ -4101,6 +4101,7 @@ notebooks = [
 ]
 test = [
     { name = "moto", extra = ["s3", "server"] },
+    { name = "openstef-core", extra = ["pandas"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
@@ -4145,6 +4146,7 @@ dev = [
     { name = "nbconvert", specifier = ">=7.16" },
     { name = "openstef-beam", extras = ["all"], editable = "packages/openstef-beam" },
     { name = "openstef-core", extras = ["benchmark"], editable = "packages/openstef-core" },
+    { name = "openstef-core", extras = ["pandas"], editable = "packages/openstef-core" },
     { name = "openstef-deployment-examples", extras = ["airflow", "celery", "dagster"], editable = "examples/deployment" },
     { name = "openstef-docs", editable = "docs" },
     { name = "openstef-foundation-models", extras = ["cpu"], editable = "packages/openstef-foundation-models" },
@@ -4174,6 +4176,7 @@ dev-gpu = [
     { name = "nbconvert", specifier = ">=7.16" },
     { name = "openstef-beam", extras = ["all"], editable = "packages/openstef-beam" },
     { name = "openstef-core", extras = ["benchmark"], editable = "packages/openstef-core" },
+    { name = "openstef-core", extras = ["pandas"], editable = "packages/openstef-core" },
     { name = "openstef-deployment-examples", extras = ["airflow", "celery", "dagster"], editable = "examples/deployment" },
     { name = "openstef-docs", editable = "docs" },
     { name = "openstef-foundation-models", extras = ["gpu"], editable = "packages/openstef-foundation-models" },
@@ -4224,6 +4227,7 @@ notebooks = [
 ]
 test = [
     { name = "moto", extras = ["s3", "server"], specifier = ">=5.1.11" },
+    { name = "openstef-core", extras = ["pandas"], editable = "packages/openstef-core" },
     { name = "pytest", specifier = ">=8.4.1" },
     { name = "pytest-cov", specifier = ">=6.2.1" },
     { name = "pytest-xdist", specifier = ">=3.8" },
@@ -4279,7 +4283,6 @@ dependencies = [
     { name = "narwhals" },
     { name = "numpy" },
     { name = "packaging" },
-    { name = "pandas" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydantic-extra-types" },
@@ -4289,6 +4292,9 @@ dependencies = [
 benchmark = [
     { name = "huggingface-hub" },
 ]
+pandas = [
+    { name = "pandas" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -4297,12 +4303,12 @@ requires-dist = [
     { name = "narwhals", specifier = ">=2,<3" },
     { name = "numpy", specifier = ">=2.3.2,<3" },
     { name = "packaging", specifier = ">=25" },
-    { name = "pandas", specifier = ">=2.3.1,<4" },
+    { name = "pandas", marker = "extra == 'pandas'", specifier = ">=2.3.1,<4" },
     { name = "pyarrow", specifier = ">=21" },
     { name = "pydantic", specifier = ">=2.12.4,<3" },
     { name = "pydantic-extra-types", specifier = ">=2.10.5,<3" },
 ]
-provides-extras = ["benchmark"]
+provides-extras = ["benchmark", "pandas"]
 
 [[package]]
 name = "openstef-deployment-examples"

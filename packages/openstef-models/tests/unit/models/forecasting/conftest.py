@@ -48,7 +48,7 @@ def sample_dataset_with_weights(sample_forecast_input_dataset: ForecastInputData
     sample_weights = rng.uniform(low=0.1, high=2.0, size=num_samples)
 
     # Add sample weights to existing data
-    data_with_weights = sample_forecast_input_dataset.data.copy()
+    data_with_weights = sample_forecast_input_dataset.to_native()
     data_with_weights["sample_weight"] = sample_weights
 
     return ForecastInputDataset(

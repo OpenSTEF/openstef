@@ -67,9 +67,9 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
         ... )
         >>> handler.fit(training_dataset)
         >>> transformed_dataset = handler.transform(test_dataset)
-        >>> transformed_dataset.data["load"].tolist()
+        >>> transformed_dataset.to_native()["load"].tolist()
         [100, 130, 115]
-        >>> transformed_dataset.data["temperature"].tolist()
+        >>> transformed_dataset.to_native()["temperature"].tolist()
         [20, 24, 22]
         >>>
         >>> # Optional behavior: replace outliers with NaN
@@ -80,9 +80,9 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
         ... )
         >>> handler_nan.fit(training_dataset)
         >>> transformed_nan_dataset = handler_nan.transform(test_dataset)
-        >>> transformed_nan_dataset.data["load"].tolist()
+        >>> transformed_nan_dataset.to_native()["load"].tolist()
         [nan, nan, 115.0]
-        >>> transformed_nan_dataset.data["temperature"].tolist()
+        >>> transformed_nan_dataset.to_native()["temperature"].tolist()
         [nan, nan, 22.0]
     """
 
@@ -186,7 +186,7 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
             if self.outlier_action == "clip":
                 expressions.append(column.clip(lower_bound[feature], upper_bound[feature]).alias(feature))
             else:
-                expressions.append(nw.when(is_outlier).then(None).otherwise(column).alias(feature))
+                expressions.append(nw.when(is_outlier).then(float("nan")).otherwise(column).alias(feature))
                 outlier_expressions[feature] = is_outlier
 
         if outlier_expressions:

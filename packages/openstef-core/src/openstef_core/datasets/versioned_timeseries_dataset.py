@@ -4,24 +4,24 @@
 
 """Versioned time series dataset for efficient multi-part composition."""
 
-import functools
 import json
+from bisect import bisect_left
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Literal, Self, assert_never, cast, override
+from typing import Literal, Self, assert_never, override
 
 import narwhals as nw
-import pandas as pd
+import pyarrow.parquet as pq
+from narwhals.typing import IntoSeries
 from pydantic import FilePath
 
-from openstef_core.datasets.dataframe import collect_if_lazy
+from openstef_core.datasets.dataframe import FrameInputType, collect_if_lazy, frame_columns, into_narwhals
 from openstef_core.datasets.mixins import DatasetMixin, TimeSeriesMixin
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.datasets.validation import validate_disjoint_columns, validate_same_sample_intervals
 from openstef_core.exceptions import TimeSeriesValidationError
 from openstef_core.types import AvailableAt, LeadTime
-from openstef_core.utils import timedelta_from_isoformat
-from openstef_core.utils.pandas import combine_timeseries_indexes, unsafe_sorted_range_slice_idxs
+from openstef_core.utils import timedelta_from_isoformat, timedelta_to_isoformat
 
 type ConcatMode = Literal["left", "outer", "inner"]
 
@@ -38,6 +38,28 @@ def _frame_like(frame: nw.DataFrame | nw.LazyFrame, like: nw.DataFrame | nw.Lazy
     if isinstance(like, nw.DataFrame) and isinstance(frame, nw.LazyFrame):
         return frame.collect()
     return frame
+
+
+def _filter_part_to_index(part: TimeSeriesDataset, index: Sequence[datetime]) -> TimeSeriesDataset:
+    frame = part.data
+    timestamp_dtype = (
+        frame.collect_schema()[part.index_name] if isinstance(frame, nw.LazyFrame) else frame.get_column(part.index_name).dtype
+    )
+    index_values = nw.new_series(part.index_name, index, backend=frame.implementation).cast(timestamp_dtype)
+    return part._copy_with_data(  # noqa: SLF001 - preserve dataset metadata while filtering its canonical frame.
+        frame.filter(nw.col(part.index_name).is_in(index_values))
+    )
+
+
+def _filter_part_to_lazy_index(part: TimeSeriesDataset, index_frame: nw.LazyFrame) -> TimeSeriesDataset:
+    frame = part.data
+    if not isinstance(frame, nw.LazyFrame):
+        raise TypeError("Lazy index filtering requires a LazyFrame.")
+    timestamp_dtype = frame.collect_schema()[part.index_name]
+    index_frame = index_frame.with_columns(nw.col(part.index_name).cast(timestamp_dtype))
+    return part._copy_with_data(  # noqa: SLF001 - preserve dataset metadata while filtering its canonical frame.
+        frame.join(index_frame, on=part.index_name, how="semi")
+    )
 
 
 class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
@@ -62,14 +84,14 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
     Example:
         Create a versioned dataset by combining multiple data parts
 
-        >>> import pandas as pd
+        >>> import narwhals as nw
         >>> from datetime import datetime, timedelta
         >>>
-        >>> # Create weather data part
-        >>> weather_data = pd.DataFrame({
+        >>> weather_data = nw.from_dict({
+        ...     'timestamp': [datetime(2025, 1, 1, 10, 0)],
         ...     'temperature': [20.5],
-        ...     'available_at': [datetime(2025, 1, 1, 16, 0)]
-        ... }, index=pd.DatetimeIndex([datetime(2025, 1, 1, 10, 0)]))
+        ...     'available_at': [datetime(2025, 1, 1, 16, 0)],
+        ... }, backend='polars')
         >>> weather_part = TimeSeriesDataset(weather_data, timedelta(hours=1))
         >>>
         >>> # Combine into versioned dataset
@@ -79,13 +101,13 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
 
     Note:
         All data parts must have identical sample intervals and disjoint feature sets.
-        The final dataset index is the union of all part indices, enabling flexible
+        The final dataset timestamp column is the union of all part timestamps, enabling flexible
         composition of data sources with different coverage periods.
     """
 
     data_parts: list[TimeSeriesDataset]
 
-    _index: pd.DatetimeIndex
+    _index: list[datetime] | None
     _sample_interval: timedelta
     _feature_names: list[str]
 
@@ -93,7 +115,7 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         self,
         data_parts: list[TimeSeriesDataset],
         *,
-        index: pd.DatetimeIndex | None = None,
+        index: Sequence[datetime] | nw.Series[IntoSeries] | None = None,
     ) -> None:
         """Initialize a versioned time series dataset from multiple parts.
 
@@ -114,15 +136,23 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
 
         self._sample_interval = validate_same_sample_intervals(datasets=data_parts)
         self._feature_names = validate_disjoint_columns(datasets=data_parts)
-        self._index = (
-            index if index is not None else combine_timeseries_indexes(indexes=[part.index for part in data_parts])
-        )
+        if isinstance(index, nw.Series):
+            self._index = index.to_list()
+        elif index is not None:
+            self._index = list(index)
+        elif all(isinstance(part.data, nw.LazyFrame) for part in data_parts):
+            self._index = None
+        else:
+            self._index = sorted({timestamp for part in data_parts for timestamp in part.index.to_list()})
         self.data_parts = data_parts
 
     @property
     @override
-    def index(self) -> pd.DatetimeIndex:
-        return self._index
+    def index(self) -> nw.Series[IntoSeries]:
+        backend = self.data_parts[0].data.implementation
+        if self._index is None:
+            self._index = sorted({timestamp for part in self.data_parts for timestamp in part.index.to_list()})
+        return nw.new_series("timestamp", self._index, backend=backend)
 
     @property
     @override
@@ -139,12 +169,19 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
     def is_versioned(self) -> bool:
         return True
 
-    def _copy_with_data(self, data_parts: list[TimeSeriesDataset], index: pd.DatetimeIndex | None = None) -> Self:
+    def _copy_with_data(
+        self,
+        data_parts: list[TimeSeriesDataset],
+        index: Sequence[datetime] | nw.Series[IntoSeries] | None = None,
+    ) -> Self:
         # Fast way to copy self with new data and skipping validation since invariants are preserved.
         new_instance = object.__new__(self.__class__)
         new_instance.__dict__.update(self.__dict__)
         new_instance.data_parts = data_parts
-        new_instance._index = index if index is not None else self._index  # noqa: SLF001
+        if index is not None:
+            new_instance._index = index.to_list() if isinstance(index, nw.Series) else list(index)  # noqa: SLF001
+        else:
+            new_instance._index = self._index  # noqa: SLF001
         return new_instance
 
     @override
@@ -152,8 +189,12 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if start is None and end is None:
             return self
 
-        start_idx, end_idx = unsafe_sorted_range_slice_idxs(data=cast(pd.Series, self.index), start=start, end=end)
-        index = self.index[start_idx:end_idx]
+        full_index = self._index
+        if full_index is None:
+            full_index = self.index.to_list()
+        start_idx = bisect_left(full_index, start) if start is not None else 0
+        end_idx = bisect_left(full_index, end) if end is not None else len(full_index)
+        index = full_index[start_idx:end_idx]
 
         data_parts = [part.filter_by_range(start, end) for part in self.data_parts]
         return self._copy_with_data(data_parts=data_parts, index=index)
@@ -181,21 +222,43 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if isinstance(like, nw.LazyFrame):
             index_data = index_data.lazy()
 
+        timestamp_dtype = (
+            index_data.collect_schema()["timestamp"]
+            if isinstance(index_data, nw.LazyFrame)
+            else index_data.get_column("timestamp").dtype
+        )
         combined_data = index_data
         for selected_part in selected_parts:
             part_frame = _frame_like(selected_part, like)
+            part_frame = part_frame.with_columns(nw.col("timestamp").cast(timestamp_dtype))
             combined_data = combined_data.join(part_frame, on="timestamp", how="left")
         selected = TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval, is_sorted=True)
-        selected.timestamp_in_index = self.data_parts[0].timestamp_in_index
         return selected
 
     @override
     def to_parquet(self, path: FilePath) -> None:
-        parts_df = [part.to_pandas() for part in self.data_parts]
-        parts_metadata = [{**part_df.attrs, "columns": part_df.columns.tolist()} for part_df in parts_df]
-        combined_data = pd.concat([part_df.assign(part_id=i) for i, part_df in enumerate(parts_df)], axis=0)
-        combined_data.attrs["parts"] = json.dumps({"parts": parts_metadata})
-        combined_data.to_parquet(path=path)
+        like = self.data_parts[0].data
+        part_frames: list[nw.DataFrame | nw.LazyFrame] = []
+        parts_metadata: list[dict[str, object]] = []
+        part_id_column = "__openstef_part_id"
+        for part_id, part in enumerate(self.data_parts):
+            part_frame = collect_if_lazy(_frame_like(part.data, like))
+            parts_metadata.append(
+                {
+                    "columns": part_frame.columns,
+                    "sample_interval": timedelta_to_isoformat(part.sample_interval),
+                    "available_at_column": part.available_at_column,
+                    "horizon_column": part.horizon_column,
+                }
+            )
+            part_frames.append(part_frame.with_columns(nw.lit(part_id).alias(part_id_column)))
+
+        table = nw.concat(part_frames, how="diagonal").to_arrow()
+        metadata = dict(table.schema.metadata or {})
+        metadata[b"openstef.versioned_dataset"] = json.dumps(
+            {"parts": parts_metadata, "part_id_column": part_id_column}
+        ).encode("utf-8")
+        pq.write_table(table.replace_schema_metadata(metadata), path)
 
     @override
     @classmethod
@@ -207,20 +270,40 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         timestamp_column: str = "timestamp",
         available_at_column: str = "available_at",
         horizon_column: str = "horizon",
+        backend: Literal["pandas", "polars"] = "polars",
+        lazy: bool = False,
     ) -> Self:
-        df = pd.read_parquet(path=path)
-        if "parts" in df.attrs:
-            parts_metadata = json.loads(df.attrs.get("parts", "{}")).get("parts", [])
+        if lazy and backend != "polars":
+            raise ValueError("Lazy Parquet reading requires the Polars backend.")
+        schema_metadata = pq.read_schema(path).metadata or {}
+        dataset_metadata = json.loads(
+            schema_metadata.get(b"openstef.versioned_dataset", schema_metadata.get(b"PANDAS_ATTRS", b"{}"))
+        )
+        if "parts" in dataset_metadata:
+            parts_value = dataset_metadata["parts"]
+            parts_metadata = json.loads(parts_value).get("parts", []) if isinstance(parts_value, str) else parts_value
             if len(parts_metadata) == 0:
                 raise TimeSeriesValidationError("No data parts found in the parquet file.")
 
-            parts: list[TimeSeriesDataset] = [
-                TimeSeriesDataset(
-                    data=cast("pd.DataFrame", df.loc[df.part_id == i, part_info["columns"]]),
-                    sample_interval=timedelta_from_isoformat(part_info.get("sample_interval", "PT1H")),
+            frame = nw.scan_parquet(path, backend="polars") if lazy else nw.read_parquet(path, backend=backend)
+            available_columns = frame_columns(frame)
+            part_id_column = dataset_metadata.get("part_id_column", "part_id")
+            parts = []
+            for part_id, part_info in enumerate(parts_metadata):
+                columns = list(part_info["columns"])
+                if timestamp_column not in columns and timestamp_column in available_columns:
+                    columns.insert(0, timestamp_column)
+                part_data = frame.filter(nw.col(part_id_column) == part_id).select(columns)
+                if timestamp_column != TimeSeriesDataset.index_name and timestamp_column in frame_columns(part_data):
+                    part_data = part_data.rename({timestamp_column: TimeSeriesDataset.index_name})
+                parts.append(
+                    TimeSeriesDataset(
+                        data=part_data,
+                        sample_interval=timedelta_from_isoformat(part_info.get("sample_interval", "PT1H")),
+                        available_at_column=part_info.get("available_at_column", available_at_column),
+                        horizon_column=part_info.get("horizon_column", horizon_column),
+                    )
                 )
-                for i, part_info in enumerate(parts_metadata)
-            ]
         else:
             part = TimeSeriesDataset.read_parquet(
                 path=path,
@@ -228,6 +311,8 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
                 timestamp_column=timestamp_column,
                 available_at_column=available_at_column,
                 horizon_column=horizon_column,
+                backend=backend,
+                lazy=lazy,
             )
             if not part.is_versioned and not part._version_column != part.available_at_column:  # noqa: SLF001
                 raise TimeSeriesValidationError(
@@ -272,38 +357,51 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             return cls(data_parts=data_parts)
 
         if mode == "left":
-            index = datasets[0].index
+            lazy_frames = [part.data for part in data_parts]
+            if all(isinstance(frame, nw.LazyFrame) for frame in lazy_frames) and len(
+                {frame.implementation for frame in lazy_frames}
+            ) == 1:
+                first_dataset = datasets[0]
+                first_frame = first_dataset.data_parts[0].data
+                if not isinstance(first_frame, nw.LazyFrame):
+                    raise TypeError("Lazy index filtering requires a LazyFrame.")
+                timestamp_dtype = first_frame.collect_schema()[TimeSeriesDataset.index_name]
+                index_frames = [
+                    part.data.select(nw.col(part.index_name).cast(timestamp_dtype)).unique()
+                    for part in first_dataset.data_parts
+                ]
+                index_frame = nw.concat(index_frames, how="vertical").unique()
+                return cls(data_parts=[_filter_part_to_lazy_index(part, index_frame) for part in data_parts])
+            index = datasets[0].index.to_list()
         elif mode == "inner":
-            index = functools.reduce(lambda x, y: x.intersection(y), [part.index.unique() for part in data_parts])
+            common_timestamps = set(data_parts[0].index.to_list())
+            for part in data_parts[1:]:
+                common_timestamps.intersection_update(part.index.to_list())
+            index = sorted(common_timestamps)
         else:
             assert_never(mode)
 
         return cls(
-            data_parts=[
-                part._copy_with_data(  # noqa: SLF001 - preserve dataset metadata while filtering its canonical frame.
-                    part.data.filter(nw.col(part.index_name).is_in(index.to_list()))
-                )
-                for part in data_parts
-            ],
+            data_parts=[_filter_part_to_index(part, index) for part in data_parts],
             index=index,
         )
 
     @classmethod
     def from_dataframe(
         cls,
-        data: pd.DataFrame,
+        data: FrameInputType,
         sample_interval: timedelta,
         *,
         timestamp_column: str = "timestamp",
         available_at_column: str = "available_at",
     ) -> Self:
-        """Create a VersionedTimeSeriesDataset from a single DataFrame.
+        """Create a VersionedTimeSeriesDataset from a single dataframe.
 
         Convenience constructor for creating a versioned dataset from a single
-        DataFrame containing all features.
+        dataframe containing an explicit timestamp column and all features.
 
         Args:
-            data: DataFrame containing versioned time series data with timestamp
+            data: Dataframe containing versioned time series data with timestamp
                 and available_at columns.
             sample_interval: The regular interval between consecutive data points.
             available_at_column: Name of the column indicating when data became available.
@@ -315,17 +413,18 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             New VersionedTimeSeriesDataset instance containing the data.
 
         Example:
-            Create dataset from a single DataFrame
+            Create dataset from a single dataframe
 
-            >>> import pandas as pd
+            >>> import narwhals as nw
             >>> from datetime import datetime, timedelta
-            >>> data = pd.DataFrame({
+            >>> data = nw.from_dict({
+            ...     'timestamp': [datetime.fromisoformat('2025-01-01T10:00:00'),
+            ...                   datetime.fromisoformat('2025-01-01T10:15:00')],
             ...     'available_at': [datetime.fromisoformat('2025-01-01T10:05:00'),
             ...                      datetime.fromisoformat('2025-01-01T10:20:00')],
             ...     'load': [100.0, 120.0],
             ...     'temperature': [20.0, 22.0]
-            ... }, index=pd.DatetimeIndex([datetime.fromisoformat('2025-01-01T10:00:00'),
-            ...                            datetime.fromisoformat('2025-01-01T10:15:00')], name='timestamp'))
+            ... }, backend='polars')
             >>> dataset = VersionedTimeSeriesDataset.from_dataframe(data, timedelta(minutes=15))
             >>> sorted(dataset.feature_names)
             ['load', 'temperature']
@@ -335,14 +434,16 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
             wrapping it in a VersionedTimeSeriesDataset, but more convenient
             for simple cases.
         """
-        if not isinstance(data.index, pd.DatetimeIndex) and timestamp_column in data.columns:
-            # Backwards compatibility: datasets with explicit timestamp column
-            data = data.set_index(timestamp_column)
+        frame = into_narwhals(data)
+        if timestamp_column not in frame_columns(frame):
+            raise TimeSeriesValidationError(f"Dataframe must contain a '{timestamp_column}' column.")
+        if timestamp_column != TimeSeriesDataset.index_name:
+            frame = frame.rename({timestamp_column: TimeSeriesDataset.index_name})
 
         return cls(
             data_parts=[
                 TimeSeriesDataset(
-                    data=data,
+                    data=frame,
                     sample_interval=sample_interval,
                     available_at_column=available_at_column,
                 )
@@ -368,5 +469,4 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         horizon_frames = [_frame_like(frame, like) for frame in horizon_frames]
         combined_data = nw.concat(horizon_frames, how="vertical")
         result = TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval)
-        result.timestamp_in_index = self.data_parts[0].timestamp_in_index
         return result

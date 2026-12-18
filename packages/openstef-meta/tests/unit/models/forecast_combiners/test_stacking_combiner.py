@@ -69,11 +69,11 @@ def test_stacking_combiner__fit_predict(
     assert combiner.is_fitted, "Model should be fitted after calling fit()"
 
     expected_columns = [q.format() for q in expected_quantiles]
-    assert list(result.data.columns) == expected_columns, (
-        f"Expected columns {expected_columns}, got {list(result.data.columns)}"
+    assert result.feature_names == expected_columns, (
+        f"Expected columns {expected_columns}, got {result.feature_names}"
     )
 
-    assert not result.data.isna().any().any(), "Forecast should not contain NaN or None values"
+    assert not result.to_pandas().isna().any().any(), "Forecast should not contain NaN or None values"
 
 
 def test_stacking_combiner_not_fitted_error(
@@ -98,7 +98,7 @@ def test_stacking_predict_keeps_full_index_when_base_timestamp_missing_from_addi
     """
     # Arrange — additional_features is longer (future rows) but omits the last base timestamp,
     # and carries an extra feature that is NaN for the future rows.
-    base_index = ensemble_dataset.data.index
+    base_index = pd.DatetimeIndex(ensemble_dataset.index.to_list())
     future_index = pd.date_range(
         base_index[-1] + ensemble_dataset.sample_interval, periods=3, freq=ensemble_dataset.sample_interval
     )
@@ -126,11 +126,13 @@ def test_stacking_predict_keeps_full_index_when_base_timestamp_missing_from_addi
     contributions = combiner.predict_contributions(ensemble_dataset, additional_features=additional_features)
 
     # Assert — forecast spans the full base index (not just the overlap) with no NaN
-    weight_cols = [c for c in contributions.data.columns if c != "load"]
-    assert result.data.index.equals(base_index)
-    assert not result.data.isna().any().any()
-    assert contributions.data.loc[base_index[-1], weight_cols].sum() > 0
-    assert result.data.loc[base_index[-1], Q(0.5).format()] != 0
+    weight_cols = [column for column in contributions.feature_names if column != "load"]
+    result_native = result.to_pandas()
+    contributions_native = contributions.to_pandas()
+    assert result.index.to_list() == base_index.to_list()
+    assert not result_native.isna().any().any()
+    assert contributions_native.loc[base_index[-1], weight_cols].sum() > 0
+    assert result_native.loc[base_index[-1], Q(0.5).format()] != 0
 
 
 def test_stacking_combiner_predict_contributions(
@@ -148,4 +150,5 @@ def test_stacking_combiner_predict_contributions(
     n_quantiles = len(ensemble_dataset.quantiles)
     # Each quantile model returns (features + bias) columns
     expected_cols = n_quantiles * (n_features + 1) + 1  # +1 for target column
-    assert len(contributions.data.columns) == expected_cols
+    assert len(contributions.feature_names) == expected_cols
+    assert len(set(contributions.feature_names)) == expected_cols

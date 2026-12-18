@@ -141,7 +141,12 @@ class BaseCaseForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         forecast_index = data.create_forecast_range(horizon=self.max_horizon)
 
         # Get target series from historical data only (before forecast_start)
-        target_series = data.target_series[data.index < pd.Timestamp(data.forecast_start)]
+        target_series = pd.Series(
+            data.target_series.to_list(),
+            index=pd.DatetimeIndex(data.index.to_list()),
+            name=data.target_column,
+        )
+        target_series = target_series.loc[target_series.index < pd.Timestamp(data.forecast_start)]
 
         # Create primary lag series (shift timestamps forward by primary_lag)
         prediction = target_series.shift(freq=self.hyperparams.primary_lag).reindex(forecast_index)
@@ -163,8 +168,10 @@ class BaseCaseForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
     @override
     def predict_contributions(self, data: ForecastInputDataset) -> TimeSeriesDataset:
         """Return uniform contributions."""
-        input_data = data.input_data(start=data.forecast_start)
-        contribs_df = pd.DataFrame(1.0, index=input_data.index, columns=["bias"])
+        contribution_index = pd.DatetimeIndex(data.index.to_list())
+        if data.forecast_start is not None:
+            contribution_index = contribution_index[contribution_index >= pd.Timestamp(data.forecast_start)]
+        contribs_df = pd.DataFrame(1.0, index=contribution_index, columns=["bias"])
         return TimeSeriesDataset(data=contribs_df, sample_interval=data.sample_interval)
 
     @property

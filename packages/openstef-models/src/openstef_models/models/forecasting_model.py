@@ -275,13 +275,14 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         input_data = self.preprocessing.transform(data=data)
         input_data = restore_target(dataset=input_data, original_dataset=data, target_column=self.target_column)
 
-        if isinstance(input_data.data, pd.DataFrame):
-            input_data_start = cast("pd.Series[pd.Timestamp]", input_data.index).min().to_pydatetime()
-        else:
-            first_timestamp = collect_if_lazy(
-                into_narwhals(input_data.data).select(nw.col(input_data.index_name).min())
+        first_timestamp = collect_if_lazy(
+            into_narwhals(input_data.data).select(
+                nw.col(input_data.index_name).min().alias("first_timestamp")
             )
-            input_data_start = cast(datetime, first_timestamp.get_column(input_data.index_name).to_list()[0])
+        ).get_column("first_timestamp").to_list()[0]
+        if first_timestamp is None:
+            raise ValueError("min() arg is an empty sequence")
+        input_data_start = pd.Timestamp(first_timestamp).to_pydatetime()
         input_data_cutoff = input_data_start + self.cutoff_history
         if forecast_start is not None and forecast_start < input_data_cutoff:
             input_data_cutoff = forecast_start
@@ -548,7 +549,8 @@ class ForecastingModel(BaseForecastingModel):
         validate_horizons_present(data, self.forecaster.horizons)
 
         frame = into_narwhals(data.data)
-        valid_target = ~(nw.col(self.target_column).is_null() | nw.col(self.target_column).is_nan().fill_null(False))
+        target_values = nw.col(self.target_column)
+        valid_target = ~(target_values.is_null() | target_values.is_nan().fill_null(value=False))
         valid_target_count = collect_if_lazy(frame.filter(valid_target).select(nw.len().alias("valid_target_count")))
         if valid_target_count.get_column("valid_target_count").to_list()[0] == 0:
             msg = (
@@ -663,7 +665,10 @@ def restore_target[T: TimeSeriesDataset](
     original_target = original_dataset.select_features([target_column]).select_version()
     frame, index_column = into_narwhals_timeseries(dataset.data)
     source_frame, source_index_column = into_narwhals_timeseries(original_target.data)
-    timestamp_dtype = frame.collect_schema()[index_column] if isinstance(frame, nw.LazyFrame) else frame.schema[index_column]
+    if isinstance(frame, nw.LazyFrame):
+        timestamp_dtype = frame.collect_schema()[index_column]
+    else:
+        timestamp_dtype = frame.schema[index_column]
     restored_column = "__restored_target__"
     while restored_column in frame_columns(frame):
         restored_column = f"_{restored_column}"
@@ -671,13 +676,18 @@ def restore_target[T: TimeSeriesDataset](
         nw.col(source_index_column).cast(timestamp_dtype).alias(index_column),
         nw.col(target_column).alias(restored_column),
     )
+    if source_target.implementation != frame.implementation:
+        source_target = nw.from_dict(
+            collect_if_lazy(source_target).to_dict(as_series=False),
+            backend=frame.implementation,
+        )
     frame = frame.join(source_target, on=index_column, how="left")
 
     sentinel_column = f"{OUTLIER_NAN_MASK_PREFIX}{target_column}__"
     columns = frame_columns(frame)
     restored_target = nw.col(restored_column)
     if sentinel_column in columns:
-        outlier_mask = nw.col(sentinel_column).fill_null(False)
+        outlier_mask = nw.col(sentinel_column).fill_null(value=False)
         summary = collect_if_lazy(
             frame.select(nw.when(outlier_mask).then(1).otherwise(0).sum().alias("preserved_outlier_count"))
         )
@@ -688,21 +698,24 @@ def restore_target[T: TimeSeriesDataset](
                 preserved_outlier_count,
                 target_column,
             )
-            restored_target = nw.when(outlier_mask).then(None).otherwise(restored_target)
+            restored_target = nw.when(outlier_mask).then(float("nan")).otherwise(restored_target)
 
     sentinel_columns = [column for column in columns if column.startswith(OUTLIER_NAN_MASK_PREFIX)]
     frame = frame.with_columns(restored_target.alias(target_column)).drop([restored_column, *sentinel_columns])
-    frame = frame.sort(by=[index_column])
+    if isinstance(frame, nw.DataFrame) and frame.implementation == nw.Implementation.PYARROW:
+        frame = nw.from_native(frame.to_arrow().sort_by([(index_column, "ascending")]))
+    else:
+        frame = frame.sort(by=[index_column])
     restored_data = to_native_timeseries(dataset.data, frame, index_column)
-    return cast(T, dataset._copy_with_data(restored_data))
+    return cast(T, dataset.copy_with(data=restored_data, is_sorted=True))
 
 
 def _drop_missing_target[T: TimeSeriesDataset](dataset: T, target_column: str) -> T:
     frame, index_column = into_narwhals_timeseries(dataset.data)
     target = nw.col(target_column)
-    valid_target = ~(target.is_null() | target.is_nan().fill_null(False))
+    valid_target = ~(target.is_null() | target.is_nan().fill_null(value=False))
     filtered_data = to_native_timeseries(dataset.data, frame.filter(valid_target), index_column)
-    return cast(T, dataset._copy_with_data(filtered_data))
+    return cast(T, dataset.copy_with(data=filtered_data, is_sorted=True))
 
 
 __all__ = ["BaseForecastingModel", "ForecastingModel", "ModelFitResult", "restore_target"]

@@ -248,11 +248,10 @@ class LGBMForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
     def is_fitted(self) -> bool:
         return self._lgbm_model.is_fitted
 
-    @staticmethod
-    def _prepare_fit_input(data: ForecastInputDataset) -> tuple[pd.DataFrame, np.ndarray, pd.Series]:
-        input_data: pd.DataFrame = data.input_data()
-        target: np.ndarray = np.asarray(data.target_series.values)
-        sample_weight: pd.Series = data.sample_weight_series
+    def _prepare_fit_input(self, data: ForecastInputDataset) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+        input_data = self._input_data_as_pandas(data)
+        target = data.target_series.to_numpy()
+        sample_weight = data.sample_weight_series.to_numpy()
 
         return input_data, target, sample_weight
 
@@ -284,7 +283,7 @@ class LGBMForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         if not self.is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
         prediction: npt.NDArray[np.floating] = self._lgbm_model.predict(X=input_data)
 
         return ForecastDataset(
@@ -313,7 +312,7 @@ class LGBMForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         if not self.is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
         n_quantiles = len(self.quantiles)
 
         # Extract median quantile model

@@ -28,10 +28,11 @@ The model is zero-shot: there is nothing to train, so :meth:`fit` is a no-op and
 from datetime import timedelta
 from typing import ClassVar, Self, override
 
+import narwhals as nw
 import numpy as np
-import pandas as pd
 from pydantic import Field, model_validator
 
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.mixins.predictor import BatchResult, HyperParams
 from openstef_core.utils.numpy import interpolate_quantiles, zero_fill_with_mask
@@ -310,13 +311,14 @@ class Chronos2Forecaster(Forecaster):
                 ``max_covariates`` axis can hold.
         """
         columns = [data.target_column, *(name for name in data.feature_names if name != data.target_column)]
-        forecast_start = pd.Timestamp(data.forecast_start)
-        index = pd.date_range(
-            start=forecast_start - context_length * data.sample_interval,
-            periods=context_length + horizon_length,
-            freq=data.sample_interval,
+        grid_start = data.forecast_start - context_length * data.sample_interval
+        timestamps = [grid_start + step * data.sample_interval for step in range(context_length + horizon_length)]
+        source = collect_if_lazy(
+            data.data.select(nw.col(data.index_name), *(nw.col(column) for column in columns))
         )
-        matrix = data.data[columns].reindex(index).to_numpy(dtype=np.float32).T
+        grid = nw.from_dict({data.index_name: timestamps}, backend=source.implementation)
+        aligned = grid.join(source, on=data.index_name, how="left").select(columns)
+        matrix = np.asarray(aligned.to_numpy(), dtype=np.float32).T
         if max_covariates is None:
             return matrix
 

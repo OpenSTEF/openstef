@@ -178,9 +178,12 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
 
         frame = into_narwhals(data.data)
         expressions: list[nw.Expr] = []
+        temperature = nw.col(self.temperature_column).fill_null(float("nan")).cast(nw.Float64)
+        pressure = nw.col(self.pressure_column).fill_null(float("nan")).cast(nw.Float64)
+        relative_humidity = nw.col(self.relative_humidity_column).fill_null(float("nan")).cast(nw.Float64)
         if "saturation_vapour_pressure" in self.included_features and has_temperature:
             expressions.append(
-                self._calculate_saturation_vapour_pressure(nw.col(self.temperature_column)).alias(
+                self._calculate_saturation_vapour_pressure(temperature).alias(
                     "saturation_vapour_pressure"
                 )
             )
@@ -188,23 +191,23 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
         if "vapour_pressure" in self.included_features and has_humidity and has_temperature:
             expressions.append(
                 self._calculate_vapour_pressure(
-                    temperature=nw.col(self.temperature_column), relative_humidity=nw.col(self.relative_humidity_column)
+                    temperature=temperature, relative_humidity=relative_humidity
                 ).alias("vapour_pressure")
             )
 
         if "dewpoint" in self.included_features and has_temperature and has_humidity:
             expressions.append(
                 self._calculate_dewpoint(
-                    temperature=nw.col(self.temperature_column), relative_humidity=nw.col(self.relative_humidity_column)
+                    temperature=temperature, relative_humidity=relative_humidity
                 ).alias("dewpoint")
             )
 
         if "air_density" in self.included_features and has_temperature and has_humidity and has_pressure:
             expressions.append(
                 self._calculate_air_density(
-                    temperature=nw.col(self.temperature_column),
-                    relative_humidity=nw.col(self.relative_humidity_column),
-                    pressure=nw.col(self.pressure_column),
+                    temperature=temperature,
+                    relative_humidity=relative_humidity,
+                    pressure=pressure,
                 ).alias("air_density")
             )
 

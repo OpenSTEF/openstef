@@ -9,9 +9,10 @@ columns, useful for data cleaning and ensuring complete cases for model training
 """
 
 import logging
-from typing import override
+from typing import cast, override
 
 import narwhals as nw
+import polars as pl
 from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
@@ -69,21 +70,44 @@ class NaNDropper(BaseConfig, TimeSeriesTransform):
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         features = self.selection.resolve(data.feature_names)
         frame = into_narwhals(data.data)
-        valid_row = nw.lit(True)
-        for feature in features:
-            column = nw.col(feature)
-            valid_row = valid_row & ~column.is_null() & ~column.is_nan().fill_null(False)
+        if isinstance(frame, nw.DataFrame) and frame.implementation is nw.Implementation.POLARS:
+            native_frame = cast(pl.DataFrame, frame.to_native())
+            original_row_count = native_frame.height
+            if features:
+                valid_row = pl.all_horizontal(
+                    [
+                        pl.col(feature).is_not_null() & ~pl.col(feature).is_nan().fill_null(False)
+                        for feature in features
+                    ]
+                )
+                filtered_frame = native_frame.filter(valid_row)
+            else:
+                filtered_frame = native_frame
+            kept_row_count = filtered_frame.height
+            transformed_data = filtered_frame
+        else:
+            valid_row = nw.lit(True)
+            for feature in features:
+                column = nw.col(feature)
+                valid_row = valid_row & ~column.is_null() & ~column.is_nan().fill_null(False)
 
-        counts = collect_if_lazy(
-            frame.select(
-                nw.len().alias("original_row_count"),
-                nw.when(valid_row).then(1).otherwise(0).sum().alias("kept_row_count"),
-            )
-        )
-        original_row_count = counts.get_column("original_row_count").to_list()[0]
-        kept_row_count = counts.get_column("kept_row_count").to_list()[0]
+            if isinstance(frame, nw.LazyFrame):
+                counts = collect_if_lazy(
+                    frame.select(
+                        nw.len().alias("original_row_count"),
+                        nw.when(valid_row).then(1).otherwise(0).sum().alias("kept_row_count"),
+                    )
+                )
+                original_row_count = counts.get_column("original_row_count").to_list()[0]
+                kept_row_count = counts.get_column("kept_row_count").to_list()[0]
+                filtered_frame = frame.filter(valid_row)
+            else:
+                original_row_count = frame.shape[0]
+                filtered_frame = frame.filter(valid_row)
+                kept_row_count = filtered_frame.shape[0]
+            transformed_data = to_native(filtered_frame)
+
         dropped_count = original_row_count - kept_row_count
-        transformed_data = to_native(frame.filter(valid_row))
 
         # Log warning if substantial percentage of rows was dropped
         if original_row_count > 0 and dropped_count / original_row_count > self.warn_threshold:

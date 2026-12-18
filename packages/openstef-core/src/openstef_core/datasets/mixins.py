@@ -24,7 +24,8 @@ from pydantic import FilePath
 from openstef_core.types import AvailableAt, LeadTime
 
 if TYPE_CHECKING:
-    import pandas as pd
+    import narwhals as nw
+    from narwhals.typing import IntoSeries
 
     from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 
@@ -48,11 +49,11 @@ class TimeSeriesMixin(Protocol):
 
     @property
     @abstractmethod
-    def index(self) -> "pd.DatetimeIndex":
-        """Get the datetime index of the dataset.
+    def index(self) -> "nw.Series[IntoSeries]":
+        """Get timestamps as a Narwhals Series in dataset row order.
 
         Returns:
-            DatetimeIndex representing all timestamps in the dataset.
+            Narwhals Series containing all timestamps in the dataset.
         """
 
     @property

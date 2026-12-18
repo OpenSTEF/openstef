@@ -59,7 +59,7 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
         >>> transform = EmptyFeatureRemover()
         >>> transform.fit(dataset)
         >>> result = transform.transform(dataset)
-        >>> list(result.data.columns)
+        >>> result.feature_names
         ['radiation', 'temperature']
         >>> # Only check specific columns
         >>> transform_selective = EmptyFeatureRemover(
@@ -67,9 +67,9 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
         ... )
         >>> transform_selective.fit(dataset)
         >>> result_selective = transform_selective.transform(dataset)
-        >>> "empty_col1" in result_selective.data.columns
+        >>> "empty_col1" in result_selective.feature_names
         False
-        >>> "empty_col2" in result_selective.data.columns  # Not checked, so not removed
+        >>> "empty_col2" in result_selective.feature_names  # Not checked, so not removed
         True
     """
 

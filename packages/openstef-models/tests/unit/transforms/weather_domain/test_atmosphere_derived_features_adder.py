@@ -4,6 +4,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import pytest
@@ -27,14 +28,21 @@ def sample_data() -> TimeSeriesDataset:
     return TimeSeriesDataset(data=data, sample_interval=timedelta(hours=1))
 
 
+def _evaluate_expression(expression: nw.Expr, values: dict[str, list[float]]) -> np.ndarray:
+    """Evaluate a Narwhals expression against a small pandas-backed frame."""
+    frame = nw.from_native(pd.DataFrame(values))
+    return frame.select(expression.alias("result")).to_native()["result"].to_numpy(dtype=np.float64)
+
+
 def test_transform_adds_all_features(sample_data: TimeSeriesDataset) -> None:
     transform = AtmosphereDerivedFeaturesAdder()
     result = transform.transform(sample_data)
+    native_result = result.to_native()
     for feature in ["saturation_vapour_pressure", "vapour_pressure", "dewpoint", "air_density"]:
-        assert feature in result.data.columns
-        assert not result.data[feature].isna().any()
-    pd.testing.assert_series_equal(result.data["relative_humidity"], sample_data.data["relative_humidity"])
-    pd.testing.assert_series_equal(result.data["pressure"], sample_data.data["pressure"])
+        assert feature in native_result.columns
+        assert not native_result[feature].isna().any()
+    pd.testing.assert_series_equal(native_result["relative_humidity"], sample_data.to_native()["relative_humidity"])
+    pd.testing.assert_series_equal(native_result["pressure"], sample_data.to_native()["pressure"])
 
 
 def test_transform_handles_object_dtype_inputs() -> None:
@@ -53,15 +61,16 @@ def test_transform_handles_object_dtype_inputs() -> None:
 
     # Act
     result = transform.transform(dataset)
+    native_result = result.to_native()
 
     # Assert
     derived_features = ["saturation_vapour_pressure", "vapour_pressure", "dewpoint", "air_density"]
     for feature in derived_features:
-        assert result.data[feature].dtype == np.dtype("float64")
-        assert result.data[feature].iloc[0] > 0
-        assert pd.isna(result.data[feature].iloc[1])
-    assert result.data.index.equals(index)
-    assert dataset.data["temperature"].dtype == object
+        assert native_result[feature].dtype == np.dtype("float64")
+        assert native_result[feature].iloc[0] > 0
+        assert pd.isna(native_result[feature].iloc[1])
+    assert result.index.to_list() == index.to_list()
+    assert dataset.to_native()["temperature"].dtype == object
 
 
 def test_transform_included_features_subset(sample_data: TimeSeriesDataset) -> None:
@@ -94,67 +103,73 @@ def test_transform_missing_columns() -> None:
 
 
 def test_saturation_vapour_pressure_calculation() -> None:
-    temperature = pd.Series([-10, 20, 30])
-    result = AtmosphereDerivedFeaturesAdder._calculate_saturation_vapour_pressure(temperature)
-    assert isinstance(result, pd.Series)
+    result = _evaluate_expression(
+        AtmosphereDerivedFeaturesAdder._calculate_saturation_vapour_pressure(nw.col("temperature")),
+        {"temperature": [-10.0, 20.0, 30.0]},
+    )
     assert np.all(result > 0)
     # Saturation vapour pressure should increase with temperature
-    assert np.all(result.astype(dtype=float).diff().dropna() > 0)
-    expected_values = pd.Series([286.56, 2338.34, 4245.126])
-    pd.testing.assert_series_equal(result, expected_values, atol=0.001)
+    assert np.all(np.diff(result) > 0)
+    np.testing.assert_allclose(result, [286.56, 2338.34, 4245.126], atol=0.001)
 
 
 def test_vapour_pressure_calculation() -> None:
     transform = AtmosphereDerivedFeaturesAdder()
-    temperature = pd.Series([-10, 10, 20])
-    relative_humidity = pd.Series([50, 50, 80])
+    relative_humidity = pd.Series([50.0, 50.0, 80.0])
     original_relative_humidity = relative_humidity.copy()
-    result = transform._calculate_vapour_pressure(temperature, relative_humidity)
-    assert isinstance(result, pd.Series)
+    result = _evaluate_expression(
+        transform._calculate_vapour_pressure(nw.col("temperature"), nw.col("relative_humidity")),
+        {"temperature": [-10.0, 10.0, 20.0], "relative_humidity": relative_humidity.tolist()},
+    )
     assert np.all(result > 0)
     # Vapour pressure should increase with temperature
-    assert np.all(result.astype(dtype=float).diff().dropna() > 0)
+    assert np.all(np.diff(result) > 0)
     pd.testing.assert_series_equal(relative_humidity, original_relative_humidity)
-    expected_values = pd.Series([143.28017, 613.93008, 1870.67198])
-    pd.testing.assert_series_equal(result, expected_values, atol=0.001)
+    np.testing.assert_allclose(result, [143.28017, 613.93008, 1870.67198], atol=0.001)
 
 
 def test_dewpoint_calculation() -> None:
-    temperature = pd.Series([-10, 10, 20])
-    relative_humidity = pd.Series([50, 50, 80])
+    relative_humidity = pd.Series([50.0, 50.0, 80.0])
     original_relative_humidity = relative_humidity.copy()
-    result = AtmosphereDerivedFeaturesAdder._calculate_dewpoint(temperature, relative_humidity)
-    assert isinstance(result, pd.Series)
+    result = _evaluate_expression(
+        AtmosphereDerivedFeaturesAdder._calculate_dewpoint(nw.col("temperature"), nw.col("relative_humidity")),
+        {"temperature": [-10.0, 10.0, 20.0], "relative_humidity": relative_humidity.tolist()},
+    )
     # Dewpoint should not exceed temperature
-    assert np.all(result < temperature + 1)
+    assert np.all(result < np.array([-10.0, 10.0, 20.0]) + 1)
     pd.testing.assert_series_equal(relative_humidity, original_relative_humidity)
-    expected_values = pd.Series([-18.468, 0.047, 16.444])
-    pd.testing.assert_series_equal(result, expected_values, atol=0.001)
+    np.testing.assert_allclose(result, [-18.468, 0.047, 16.444], atol=0.001)
 
 
 def test_air_density_calculation() -> None:
     transform = AtmosphereDerivedFeaturesAdder()
-    temperature = pd.Series([20, 10, -10])
-    relative_humidity = pd.Series([80, 50, 50])
-    pressure = pd.Series([1000, 1000, 1020])
+    relative_humidity = pd.Series([80.0, 50.0, 50.0])
+    pressure = pd.Series([1000.0, 1000.0, 1020.0])
     original_relative_humidity = relative_humidity.copy()
     original_pressure = pressure.copy()
-    result = transform._calculate_air_density(temperature, relative_humidity, pressure)
-    assert isinstance(result, pd.Series)
+    result = _evaluate_expression(
+        transform._calculate_air_density(
+            nw.col("temperature"), nw.col("relative_humidity"), nw.col("pressure")
+        ),
+        {
+            "temperature": [20.0, 10.0, -10.0],
+            "relative_humidity": relative_humidity.tolist(),
+            "pressure": pressure.tolist(),
+        },
+    )
     assert np.all(result > 0)
     # Air density increases as temperature decreases, relative humidity decreases and pressure increases
-    assert np.all(result.astype(dtype=float).diff().dropna() > 0)
+    assert np.all(np.diff(result) > 0)
     pd.testing.assert_series_equal(relative_humidity, original_relative_humidity)
     pd.testing.assert_series_equal(pressure, original_pressure)
 
 
 def test_air_density_uses_percent_humidity_and_hectopascal_pressure() -> None:
     transform = AtmosphereDerivedFeaturesAdder()
-    temperature = pd.Series([20.0])
-    relative_humidity = pd.Series([60.0])
-    pressure = pd.Series([1013.25])
-
-    result = transform._calculate_air_density(temperature, relative_humidity, pressure)
-
-    expected_values = pd.Series([1.1978158468])
-    pd.testing.assert_series_equal(result, expected_values, atol=0.001)
+    result = _evaluate_expression(
+        transform._calculate_air_density(
+            nw.col("temperature"), nw.col("relative_humidity"), nw.col("pressure")
+        ),
+        {"temperature": [20.0], "relative_humidity": [60.0], "pressure": [1013.25]},
+    )
+    np.testing.assert_allclose(result, [1.1978158468], atol=0.001)

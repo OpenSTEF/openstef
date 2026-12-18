@@ -6,6 +6,7 @@ import pickle
 from datetime import timedelta
 from typing import override
 
+import narwhals as nw
 import pandas as pd
 import pytest
 
@@ -31,7 +32,7 @@ class SimpleAddTransform(Transform[TimeSeriesDataset, TimeSeriesDataset]):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         return TimeSeriesDataset(
-            data=data.data + self.add_value,
+            data=data.data.with_columns(*(nw.col(column) + self.add_value for column in data.feature_names)),
             sample_interval=data.sample_interval,
         )
 
@@ -54,7 +55,7 @@ class SimpleMultiplyTransform(Transform[TimeSeriesDataset, TimeSeriesDataset]):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         return TimeSeriesDataset(
-            data=data.data * self.multiplier,
+            data=data.data.with_columns(*(nw.col(column) * self.multiplier for column in data.feature_names)),
             sample_interval=data.sample_interval,
         )
 
@@ -94,7 +95,7 @@ def test_transform_pipeline__fit_transform_functionality(
     result = pipeline.fit_transform(sample_timeseries_dataset)
 
     # Assert
-    assert result.data["load"].tolist() == expected_values
+    assert result.data["load"].to_list() == expected_values
     assert result.sample_interval == sample_timeseries_dataset.sample_interval
 
 
@@ -128,5 +129,5 @@ def test_transform_pipeline__pickle_roundtrip(
     # Assert - verify the restored pipeline works correctly
     assert restored_pipeline.is_fitted
     actual_result = restored_pipeline.transform(sample_timeseries_dataset)
-    assert actual_result.data["load"].tolist() == expected_result.data["load"].tolist()
+    assert actual_result.data["load"].to_list() == expected_result.data["load"].to_list()
     assert actual_result.sample_interval == expected_result.sample_interval

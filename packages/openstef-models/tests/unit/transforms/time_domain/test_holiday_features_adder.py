@@ -6,6 +6,7 @@
 
 from datetime import date, timedelta
 
+import narwhals as nw
 import pandas as pd
 import polars as pl
 import pytest
@@ -142,11 +143,12 @@ def test_holiday_feature_adder_transform(start_date: str, periods: int, expected
     assert isinstance(result, TimeSeriesDataset)
     assert result.sample_interval == dataset.sample_interval
     # Check original data is preserved (columns and index)
-    pd.testing.assert_frame_equal(result.data[["load"]], dataset.data)
+    native_result = result.to_pandas()
+    pd.testing.assert_frame_equal(native_result[["load"]], dataset.to_pandas())
     # Check is_holiday feature is added with correct values
     assert "is_holiday" in result.data.columns
     for date_str, expected_value in expected_holiday_dates.items():
-        assert result.data["is_holiday"].loc[date_str] == expected_value
+        assert native_result.loc[date_str, "is_holiday"] == expected_value
     # Check all individual holiday features are added
     all_holiday_names = get_holiday_names(CountryAlpha2("NL"))
     all_holiday_features = {f"is_{holiday_name}" for holiday_name in all_holiday_names}
@@ -211,8 +213,12 @@ def test_holiday_features_preserve_polars_backend_and_match_pandas(lazy: bool):
     )
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
-    assert set(result_data.columns) - {"timestamp"} == set(expected.columns)
-    for column in expected.columns:
-        assert result_data.get_column(column).to_list() == expected[column].tolist()
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    feature_columns = [column for column in expected.columns if column != "timestamp"]
+    assert set(result_data.columns) - {"timestamp"} == set(feature_columns)
+    assert result_data.get_column("timestamp").to_list() == expected["timestamp"].to_list()
+    for column in feature_columns:
+        assert result_data.get_column(column).to_list() == expected[column].to_list()

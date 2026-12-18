@@ -17,26 +17,24 @@
 # SPDX-FileCopyrightText: 2026 Contributors to the OpenSTEF project <openstef@lfenergy.org>
 #
 # SPDX-License-Identifier: MPL-2.0
-"""Compare pandas, eager Polars, and lazy Polars on OpenSTEF workflows."""
+"""Compare pandas, eager Polars, scan-then-eager Polars, and lazy Polars."""
 
 # %% [markdown]
 # # Narwhals DataFrame Backend Benchmark
 #
 # This experiment compares the complete feature-engineering tutorial pipeline
-# and the forecasting quickstart workflow on pandas, eager Polars, and lazy
-# Polars. It checks outputs before timing and makes no performance pass/fail
-# assumption.
+# and the forecasting quickstart workflow on pandas, eager Polars, scan-then-eager
+# Polars, and full-lazy Polars. It checks outputs before timing and makes no
+# performance pass/fail assumption.
 #
 # Install the notebook dependencies with `uv sync --all-extras --all-groups --all-packages`.
 # The Liander fixture is downloaded by OpenSTEF on first use and then cached.
 #
 # Each timed case runs in a fresh process. The parent samples peak resident set
 # size with psutil; the worker reports warmup-excluded samples, median, and
-# interquartile spread. Preprocessing pipeline-call time includes the full
-# `fit_transform()` call. Internal lazy collection time and call count are shown
-# as a diagnostic subset of that time; explicit final output collection is
-# separate. Workflow fit and predict include estimator-boundary work, with
-# internal collections and final output collection reported separately.
+# interquartile spread. Input materialization, internal lazy collections, and
+# explicit final output collection are reported separately. Workflow fit and
+# predict include estimator-boundary work.
 
 # %%
 import json
@@ -69,12 +67,13 @@ from examples.benchmarks.narwhals_backend_benchmark import (
     build_preprocessing_pipeline,
     build_workflow,
     load_source_dataset,
+    materialize_dataset,
     preprocessing_input,
     to_pandas,
     workflow_inputs,
 )
 
-BACKENDS: tuple[Backend, ...] = ("pandas", "polars", "polars_lazy")
+BACKENDS: tuple[Backend, ...] = ("pandas", "polars", "polars_scan_collect", "polars_lazy")
 WARMUPS = 1
 REPEATS = 3
 PREPROCESSING_SCALE_FACTORS = (1, 2)
@@ -114,24 +113,29 @@ display(pd.DataFrame([environment]).T.rename(columns={0: "value"}))
 #
 # Both workloads use the same fixed Liander data window. The scale factor
 # repeats the fixture at contiguous timestamps, giving deterministic larger
-# inputs without introducing a second data source. Values are aligned by
+# inputs without introducing a second data source. The fixture is loaded in
+# Polars; pandas is only an explicit comparison backend. Values are aligned by
 # timestamp before comparison. Preprocessing allows 1e-6 absolute error for
 # float32 source columns; workflow predictions allow 1 load unit absolute error
 # and 1e-5 relative error at the NumPy/XGBoost boundary.
 
 # %%
 source = load_source_dataset(scale_factor=1)
+lazy_source = load_source_dataset(scale_factor=1, lazy=True)
 preprocessing_outputs: dict[Backend, pd.DataFrame] = {}
 preprocessing_features: dict[Backend, list[str]] = {}
 
 for backend in BACKENDS:
-    dataset = preprocessing_input(source, backend, scale_factor=1)
+    backend_source = lazy_source if backend in ("polars_lazy", "polars_scan_collect") else source
+    dataset = preprocessing_input(backend_source, backend, scale_factor=1)
+    if backend == "polars_scan_collect":
+        dataset = materialize_dataset(dataset)
     transformed = build_preprocessing_pipeline().fit_transform(dataset)
     preprocessing_outputs[backend] = to_pandas(transformed)
     preprocessing_features[backend] = transformed.feature_names
 
 reference_preprocessing = preprocessing_outputs["pandas"]
-for backend in ("polars", "polars_lazy"):
+for backend in ("polars", "polars_scan_collect", "polars_lazy"):
     if preprocessing_features[backend] != preprocessing_features["pandas"]:
         message = f"{backend} preprocessing feature names differ from pandas."
         raise AssertionError(message)
@@ -147,7 +151,13 @@ for backend in ("polars", "polars_lazy"):
 workflow_outputs: dict[Backend, pd.DataFrame] = {}
 workflow_metadata: dict[Backend, tuple[object, ...]] = {}
 for backend in BACKENDS:
-    train_data, predict_data, forecast_start = workflow_inputs(source, backend, scale_factor=1)
+    if backend == "polars_scan_collect":
+        backend_source = materialize_dataset(lazy_source)
+        input_backend: Backend = "polars"
+    else:
+        backend_source = lazy_source if backend == "polars_lazy" else source
+        input_backend = backend
+    train_data, predict_data, forecast_start = workflow_inputs(backend_source, input_backend, scale_factor=1)
     workflow = build_workflow()
     fit_result = workflow.fit(train_data)
     if fit_result is None:
@@ -181,7 +191,8 @@ print("Correctness checks passed: schemas, timestamps, feature values, forecast 
 # %% [markdown]
 # ## Isolated Measurements
 #
-# Inputs are loaded and converted before the timer starts. A worker runs one
+# Inputs are loaded and filtered before the timer starts. Scan-then-eager workers
+# report their single collection per repeat. A worker runs one
 # workload/backend/scale case and reports its own timing samples. This notebook
 # samples the worker's RSS until it exits; the peak includes fixture loading,
 # input preparation, warmups, and measured repeats.
@@ -244,6 +255,8 @@ def summarize_milliseconds(result: dict[str, object], field: str) -> tuple[float
     samples = cast(list[float], result[field])
     if not samples:
         return None, None
+    if len(samples) == 1:
+        return samples[0] * 1000, None
     lower, median, upper = statistics.quantiles(samples, n=4, method="inclusive")
     return median * 1000, (upper - lower) * 1000
 
@@ -265,6 +278,7 @@ def add_summary_row(
         "peak RSS MiB": round(cast(float, result["peak_rss_mib"]), 1),
     }
     for field in (
+        "input_collect_seconds",
         "pipeline_call_seconds",
         "internal_collect_seconds",
         "collect_seconds",
@@ -278,6 +292,8 @@ def add_summary_row(
         row[f"{label} IQR ms"] = None if spread is None else round(spread, 1)
     internal_collect_counts = cast(list[int], result["internal_collect_calls"])
     row["internal collect calls"] = int(statistics.median(internal_collect_counts)) if internal_collect_counts else None
+    input_collect_counts = cast(list[int], result["input_collect_calls"])
+    row["input collect calls"] = int(statistics.median(input_collect_counts)) if input_collect_counts else None
     rows.append(row)
 
 

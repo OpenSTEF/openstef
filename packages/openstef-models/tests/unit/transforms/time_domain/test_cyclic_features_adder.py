@@ -6,6 +6,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -45,8 +46,8 @@ def test_cyclic_features_midnight_values():
     result = transform.transform(input_data)
 
     # At midnight, time_of_day should be 0 (cosine=1, sine=0)
-    time_sine = result.data.iloc[0]["time_of_day_sine"]
-    time_cosine = result.data.iloc[0]["time_of_day_cosine"]
+    time_sine = result.data["time_of_day_sine"].to_list()[0]
+    time_cosine = result.data["time_of_day_cosine"].to_list()[0]
 
     # Values should be close to expected
     assert time_sine < 1e-10
@@ -63,7 +64,7 @@ def test_cyclic_features_custom_features():
     result = transform.transform(input_data)
 
     # Check only requested features are present
-    expected_cols = {"value", "season_sine", "season_cosine", "month_sine", "month_cosine"}
+    expected_cols = {"value", "timestamp", "season_sine", "season_cosine", "month_sine", "month_cosine"}
     assert set(result.data.columns) == expected_cols
 
 
@@ -80,8 +81,8 @@ def test_cyclic_features_preserves_original_data():
     # Original columns should be preserved
     assert "load" in result.data.columns
     assert "temperature" in result.data.columns
-    assert result.data["load"].iloc[0] == 100.0
-    assert result.data["temperature"].iloc[1] == 16.2
+    assert result.data["load"].to_list()[0] == 100.0
+    assert result.data["temperature"].to_list()[1] == 16.2
 
 
 def test_cyclic_features_sine_cosine_relationship():
@@ -116,7 +117,7 @@ def test_cyclic_features_no_features():
     result = transform.transform(input_data)
 
     # Only original data should be present
-    assert list(result.data.columns) == ["value"]
+    assert list(result.data.columns) == ["value", "timestamp"]
     assert len(result.data) == 2
 
 
@@ -136,9 +137,14 @@ def test_cyclic_features_preserve_polars_backend_and_match_pandas(lazy: bool):
     result = CyclicFeaturesAdder().transform(TimeSeriesDataset(data, timedelta(hours=6)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    assert result_data.get_column("timestamp").to_list() == expected["timestamp"].to_list()
     for column in expected.columns:
+        if column == "timestamp":
+            continue
             np.testing.assert_allclose(
                 result_data.get_column(column).to_numpy(), expected[column].to_numpy(), atol=1e-14
             )

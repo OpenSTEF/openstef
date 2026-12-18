@@ -68,28 +68,29 @@ def test_single_horizon_workflow(
     # Act
     applicator.fit(validation_predictions)
     result = applicator.transform(predictions)
+    native_result = result.to_native()
 
     # Assert
     # Should have all quantile columns
     for q in quantiles:
-        assert q.format() in result.data.columns
+        assert q.format() in native_result.columns
 
     # Quantiles should follow normal distribution properties: P10 <= P50 <= P90
-    assert (result.data["quantile_P10"] <= result.data["quantile_P50"]).all()
-    assert (result.data["quantile_P50"] <= result.data["quantile_P90"]).all()
+    assert (native_result["quantile_P10"] <= native_result["quantile_P50"]).all()
+    assert (native_result["quantile_P50"] <= native_result["quantile_P90"]).all()
 
     # P50 should match original median (within floating point tolerance)
     pd.testing.assert_series_equal(
-        result.data["quantile_P50"],
-        predictions.data["quantile_P50"],
+        native_result["quantile_P50"],
+        predictions.to_native()["quantile_P50"],
         rtol=1e-10,
     )
 
     # No NaN values
-    assert not result.data["quantile_P10"].isna().any()
-    assert not result.data["quantile_P50"].isna().any()
-    assert not result.data["quantile_P90"].isna().any()
-    assert not result.data["stdev"].isna().any()
+    assert not native_result["quantile_P10"].isna().any()
+    assert not native_result["quantile_P50"].isna().any()
+    assert not native_result["quantile_P90"].isna().any()
+    assert not native_result["stdev"].isna().any()
 
 
 def test_no_add_quantiles_from_std(
@@ -104,14 +105,15 @@ def test_no_add_quantiles_from_std(
     # Act
     applicator.fit(validation_predictions)
     result = applicator.transform(predictions)
+    native_result = result.to_native()
 
     # Assert
-    assert "quantile_P10" not in result.data.columns
-    assert "quantile_P90" not in result.data.columns
-    assert "quantile_P50" in result.data.columns
-    assert "stdev" in result.data.columns
-    assert not result.data["quantile_P50"].isna().any()
-    assert not result.data["stdev"].isna().any()
+    assert "quantile_P10" not in native_result.columns
+    assert "quantile_P90" not in native_result.columns
+    assert "quantile_P50" in native_result.columns
+    assert "stdev" in native_result.columns
+    assert not native_result["quantile_P50"].isna().any()
+    assert not native_result["stdev"].isna().any()
 
 
 @pytest.mark.parametrize("add_quantiles_from_std", [True, False])
@@ -129,7 +131,7 @@ def test_quantiles_none(
     result = applicator.transform(predictions)
 
     # Assert
-    pd.testing.assert_frame_equal(result.data, predictions.data)
+    pd.testing.assert_frame_equal(result.to_native(), predictions.to_native(), check_freq=False)
 
 
 def test_multi_horizon_workflow(
@@ -143,6 +145,7 @@ def test_multi_horizon_workflow(
     # Act
     applicator.fit(validation_predictions)
     result = applicator.transform(predictions)
+    native_result = result.to_native()
 
     # Assert
     # Should learn stdev for both horizons
@@ -151,24 +154,24 @@ def test_multi_horizon_workflow(
     assert "PT12H" in applicator.standard_deviation.columns
 
     # Should have quantile columns
-    assert "quantile_P10" in result.data.columns
-    assert "quantile_P50" in result.data.columns
-    assert "quantile_P90" in result.data.columns
-    assert "stdev" in result.data.columns
+    assert "quantile_P10" in native_result.columns
+    assert "quantile_P50" in native_result.columns
+    assert "quantile_P90" in native_result.columns
+    assert "stdev" in native_result.columns
 
     # Quantiles should follow normal distribution properties
-    assert (result.data["quantile_P10"] <= result.data["quantile_P50"]).all()
-    assert (result.data["quantile_P50"] <= result.data["quantile_P90"]).all()
+    assert (native_result["quantile_P10"] <= native_result["quantile_P50"]).all()
+    assert (native_result["quantile_P50"] <= native_result["quantile_P90"]).all()
 
     # P50 should match original median
     pd.testing.assert_series_equal(
-        result.data["quantile_P50"],
-        predictions.data["quantile_P50"],
+        native_result["quantile_P50"],
+        predictions.to_native()["quantile_P50"],
         rtol=1e-10,
     )
 
     # Uncertainty (quantile spread) should increase with forecast horizon
-    spread = result.data["quantile_P90"] - result.data["quantile_P10"]
+    spread = native_result["quantile_P90"] - native_result["quantile_P10"]
     assert spread.iloc[5:].mean() >= spread.iloc[:5].mean()
 
 
@@ -222,7 +225,7 @@ def test_fit__uses_pooled_std_for_under_sampled_hours(
     hourly_std = applicator.standard_deviation["PT6H"]
     assert hourly_std.loc[5] == pooled_std
     assert hourly_std.loc[0] == pd.Series([residuals[0], residuals[24]]).std()
-    assert result.data["stdev"].notna().all()
+    assert result.to_native()["stdev"].notna().all()
     assert "pooled uncertainty is used" in caplog.text
 
 
@@ -253,7 +256,7 @@ def test_fit__passes_through_when_pooled_std_is_unavailable(
 
     # Assert
     assert applicator.is_fitted
-    pd.testing.assert_frame_equal(result.data, predictions.data)
+    pd.testing.assert_frame_equal(result.to_native(), predictions.to_native(), check_freq=False)
     assert "cannot be estimated" in caplog.text
 
 

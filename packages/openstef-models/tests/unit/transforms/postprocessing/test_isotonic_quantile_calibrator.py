@@ -74,20 +74,21 @@ def _create_forecast_dataset(
 def _split_train_test(data: ForecastDataset, train_ratio: float = 0.7) -> tuple[ForecastDataset, ForecastDataset]:
     """Split dataset into train and test sets."""
     train_size = int(len(data.data) * train_ratio)
-    train = ForecastDataset(data=data.data.iloc[:train_size])
-    test = ForecastDataset(data=data.data.iloc[train_size:])
+    native_data = data.to_native()
+    train = ForecastDataset(data=native_data.iloc[:train_size])
+    test = ForecastDataset(data=native_data.iloc[train_size:])
     return train, test
 
 
 def _compute_coverage(target_series: pd.Series | None, predictions: pd.Series) -> float:
     """Compute percentage of actuals that fall below predictions."""
-    return float(np.mean(target_series <= predictions) * 100)
+    return float(np.mean(target_series.to_numpy() <= predictions.to_numpy()) * 100)
 
 
 def _verify_calibration_results(calibrated_global: ForecastDataset, calibrated_local: ForecastDataset):
     """Verify that calibration results are valid."""
-    assert calibrated_global.data["quantile_P90"].notna().all()
-    assert calibrated_local.data["quantile_P90"].notna().all()
+    assert calibrated_global.to_native()["quantile_P90"].notna().all()
+    assert calibrated_local.to_native()["quantile_P90"].notna().all()
 
 
 def test_isotonic_calibrator_local_vs_global():
@@ -111,9 +112,9 @@ def test_isotonic_calibrator_local_vs_global():
     calibrated_local = calibrator_local.transform(test_data)
 
     # Compute coverage metrics
-    coverage_test_data = _compute_coverage(test_data.target_series, test_data.data["quantile_P90"])
-    coverage_global_calibrator = _compute_coverage(test_data.target_series, calibrated_global.data["quantile_P90"])
-    coverage_local_calibrator = _compute_coverage(test_data.target_series, calibrated_local.data["quantile_P90"])
+    coverage_test_data = _compute_coverage(test_data.target_series, test_data.to_native()["quantile_P90"])
+    coverage_global_calibrator = _compute_coverage(test_data.target_series, calibrated_global.to_native()["quantile_P90"])
+    coverage_local_calibrator = _compute_coverage(test_data.target_series, calibrated_local.to_native()["quantile_P90"])
 
     _verify_calibration_results(calibrated_global, calibrated_local)
 
@@ -141,7 +142,7 @@ def test_isotonic_calibrator_nonlinear_data():
     test_data = _create_forecast_dataset(test_predictions, test_actuals, quantile_level=0.9, start_date="2025-02-01")
 
     # 0 percent coverage before calibration
-    coverage_before = _compute_coverage(test_data.target_series, test_data.data["quantile_P90"])
+    coverage_before = _compute_coverage(test_data.target_series, test_data.to_native()["quantile_P90"])
     assert coverage_before == 0.0
 
     # fit calibrator on training data
@@ -150,7 +151,7 @@ def test_isotonic_calibrator_nonlinear_data():
     calibrated = calibrator.transform(test_data)
 
     # coverage after calibration
-    coverage_after = _compute_coverage(test_data.target_series, calibrated.data["quantile_P90"])
+    coverage_after = _compute_coverage(test_data.target_series, calibrated.to_native()["quantile_P90"])
 
     # Expectation: coverage closer to P90 after calibration
     assert abs(coverage_after - 90.0) < abs(coverage_before - 90.0)
@@ -188,11 +189,11 @@ def test_isotonic_calibrator_does_not_capture_non_monotonic():
     test_data = _create_forecast_dataset(test_predictions, test_actuals, quantile_level=0.9, start_date="2025-02-01")
     calibrated = calibrator.transform(test_data)
 
-    coverage_before = _compute_coverage(test_data.target_series, test_data.data["quantile_P90"])
-    coverage_after = _compute_coverage(test_data.target_series, calibrated.data["quantile_P90"])
+    coverage_before = _compute_coverage(test_data.target_series, test_data.to_native()["quantile_P90"])
+    coverage_after = _compute_coverage(test_data.target_series, calibrated.to_native()["quantile_P90"])
 
     # Key observation: isotonic regression enforces monotonicity
-    calibrated_predictions = calibrated.data["quantile_P90"].to_numpy()
+    calibrated_predictions = calibrated.to_native()["quantile_P90"].to_numpy()
     assert np.all(np.diff(calibrated_predictions) >= 0)
 
     # Coverage not more than 75% improvement after calibration

@@ -9,11 +9,13 @@ through various imputation strategies.
 """
 
 import logging
+from datetime import datetime
 from typing import Any, Literal, cast, override
 
 import narwhals as nw
 import numpy as np
 import pandas as pd
+import polars as pl
 from pydantic import Field, PrivateAttr, model_validator
 
 # This imputer is still experimental for now:
@@ -35,10 +37,11 @@ from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
 
 type ImputationStrategy = Literal["mean", "median", "most_frequent", "constant", "iterative"]
+type _TimestampBound = datetime | nw.Expr | None
 
 
 def _check_for_empty_columns(
-    frame: nw.DataFrame | nw.LazyFrame, columns: list[str], missing_value: float
+    frame: nw.DataFrame[Any] | nw.LazyFrame[Any], columns: list[str], missing_value: float
 ) -> set[str]:
     """Check for completely empty columns and return their names.
 
@@ -56,7 +59,11 @@ def _check_for_empty_columns(
     expressions = []
     for column in columns:
         values = nw.col(column)
-        missing = values.is_null() | values.is_nan().fill_null(False) if np.isnan(missing_value) else values == missing_value
+        missing = (
+            values.is_null() | values.is_nan().fill_null(value=False)
+            if np.isnan(missing_value)
+            else values == missing_value
+        )
         expressions.append(nw.when(missing).then(0).otherwise(1).sum().alias(column))
     summary = collect_if_lazy(frame.select(expressions))
     empty_columns = {
@@ -73,7 +80,7 @@ def _check_for_empty_columns(
     return empty_columns
 
 
-def _to_float_matrix(frame: nw.DataFrame | nw.LazyFrame) -> np.ndarray:
+def _to_float_matrix(frame: nw.DataFrame[Any] | nw.LazyFrame[Any]) -> np.ndarray:
     native = collect_if_lazy(frame).to_native()
     if isinstance(native, pd.DataFrame):
         return native.to_numpy(dtype=np.float64, na_value=np.nan)
@@ -132,9 +139,9 @@ class Imputer(BaseConfig, TimeSeriesTransform):
         ... )
         >>> transform_selective.fit(dataset)
         >>> result_selective = transform_selective.transform(dataset)
-        >>> result_selective.data["temperature"].isna().sum() == 0  # Temperature NaNs filled
+        >>> result_selective.to_native()["temperature"].isna().sum() == 0  # Temperature NaNs filled
         np.True_
-        >>> result_selective.data["radiation"].isna().sum() == 2  # Radiation NaNs preserved
+        >>> result_selective.to_native()["radiation"].isna().sum() == 2  # Radiation NaNs preserved
         np.True_
         >>> # Use iterative imputation with custom estimator
         >>> from sklearn.ensemble import RandomForestRegressor
@@ -153,13 +160,13 @@ class Imputer(BaseConfig, TimeSeriesTransform):
         ... )
         >>> transform_iterative.fit(dataset)
         >>> result_iterative = transform_iterative.transform(dataset)
-        >>> result_iterative.data["temperature"].isna().sum() == 0  # Temperature NaNs filled
+        >>> result_iterative.to_native()["temperature"].isna().sum() == 0  # Temperature NaNs filled
         np.True_
-        >>> np.isnan(result_iterative.data["radiation"].iloc[1])  # Radiation first NaN replaced
+        >>> np.isnan(result_iterative.to_native()["radiation"].iloc[1])  # Radiation first NaN replaced
         np.False_
-        >>> np.isnan(result_iterative.data["radiation"].iloc[3]) # Check if trailing NaN is preserved
+        >>> np.isnan(result_iterative.to_native()["radiation"].iloc[3]) # Check if trailing NaN is preserved
         np.True_
-        >>> result_iterative.data["wind_speed"].isna().sum() == 2  # Wind speed NaNs preserved
+        >>> result_iterative.to_native()["wind_speed"].isna().sum() == 2  # Wind speed NaNs preserved
         np.True_
     """
 
@@ -312,49 +319,158 @@ class Imputer(BaseConfig, TimeSeriesTransform):
         no_fill_future_features = set(features) - set(fill_future_features)
 
         if self.imputation_strategy == "iterative":
-            if self._imputer is None:
-                raise RuntimeError("Iterative imputer is not initialized.")
-            data_subset = _to_float_matrix(frame.select(features))
-            data_transformed = self._imputer.transform(data_subset)
-            for index, feature in enumerate(features):
-                if feature in no_fill_future_features:
-                    missing = (
-                        np.isnan(data_subset[:, index])
-                        if np.isnan(self.missing_value)
-                        else data_subset[:, index] == self.missing_value
-                    )
-                    valid_rows = np.flatnonzero(~missing)
-                    first_trailing_row = valid_rows[-1] + 1 if valid_rows.size else 1
-                    data_transformed[first_trailing_row:, index] = np.nan
-            transformed = frame.with_columns(
-                [nw.new_series(feature, data_transformed[:, index], backend=frame.implementation) for index, feature in enumerate(features)]
-            )
+            transformed = self._transform_iterative(frame, features, no_fill_future_features)
         else:
-            first_timestamp, last_valid_timestamps = self._collect_no_fill_future_bounds(
-                frame, index_column, no_fill_future_features
-            )
-            expressions = []
-            for feature in features:
-                values = nw.col(feature)
-                missing = self._missing_expression(feature)
-                imputed = nw.when(missing).then(nw.lit(self._imputation_values[feature])).otherwise(values)
-                if feature in no_fill_future_features:
-                    last_valid = last_valid_timestamps[feature]
-                    if last_valid is None:
-                        if first_timestamp is not None:
-                            imputed = nw.when(nw.col(index_column) <= first_timestamp).then(imputed).otherwise(None)
-                    else:
-                        imputed = nw.when(nw.col(index_column) <= last_valid).then(imputed).otherwise(None)
-                expressions.append(imputed.alias(feature))
-            transformed = frame.with_columns(expressions)
+            transformed = self._transform_simple(frame, index_column, features, no_fill_future_features)
 
         native_data = to_native_timeseries(data.data, transformed, index_column)
         return data.copy_with(data=native_data, is_sorted=True)
 
+    def _transform_iterative(
+        self,
+        frame: nw.DataFrame[Any] | nw.LazyFrame[Any],
+        features: list[str],
+        no_fill_future_features: set[str],
+    ) -> nw.DataFrame[Any] | nw.LazyFrame[Any]:
+        if self._imputer is None:
+            raise RuntimeError("Iterative imputer is not initialized.")
+
+        data_subset = _to_float_matrix(frame.select(features))
+        data_transformed = self._imputer.transform(data_subset)
+        for index, feature in enumerate(features):
+            if feature in no_fill_future_features:
+                missing = (
+                    np.isnan(data_subset[:, index])
+                    if np.isnan(self.missing_value)
+                    else data_subset[:, index] == self.missing_value
+                )
+                valid_rows = np.flatnonzero(~missing)
+                first_trailing_row = valid_rows[-1] + 1 if valid_rows.size else 1
+                data_transformed[first_trailing_row:, index] = np.nan
+        return frame.with_columns(
+            [
+                nw.new_series(feature, data_transformed[:, index], backend=frame.implementation)
+                for index, feature in enumerate(features)
+            ]
+        )
+
+    def _transform_simple(
+        self,
+        frame: nw.DataFrame[Any] | nw.LazyFrame[Any],
+        index_column: str,
+        features: list[str],
+        no_fill_future_features: set[str],
+    ) -> nw.DataFrame[Any] | nw.LazyFrame[Any]:
+        if isinstance(frame, nw.DataFrame) and frame.implementation is nw.Implementation.POLARS:
+            native_frame = cast(pl.DataFrame, frame.to_native())
+            transformed = self._transform_polars_simple(
+                native_frame,
+                index_column,
+                features,
+                no_fill_future_features,
+            )
+            return cast(nw.DataFrame[Any], nw.from_native(transformed, eager_only=True))
+
+        first_timestamp, last_valid_timestamps = self._simple_no_fill_future_bounds(
+            frame, index_column, no_fill_future_features
+        )
+        expressions = [
+            self._simple_feature_expression(
+                frame,
+                index_column,
+                feature,
+                no_fill_future_features,
+                first_timestamp,
+                last_valid_timestamps,
+            )
+            for feature in features
+        ]
+        return frame.with_columns(expressions)
+
+    def _simple_no_fill_future_bounds(
+        self,
+        frame: nw.DataFrame[Any] | nw.LazyFrame[Any],
+        index_column: str,
+        features: set[str],
+    ) -> tuple[_TimestampBound, dict[str, _TimestampBound]]:
+        if not features:
+            return None, {}
+        if frame.implementation is not nw.Implementation.POLARS:
+            return self._collect_no_fill_future_bounds(frame, index_column, features)
+
+        first_timestamp = nw.col(index_column).min()
+        last_valid_timestamps: dict[str, _TimestampBound] = {}
+        for feature in features:
+            last_valid_timestamps[feature] = nw.coalesce(
+                nw.when(~self._missing_expression(feature)).then(nw.col(index_column)).max(), first_timestamp
+            )
+
+        return first_timestamp, last_valid_timestamps
+
+    def _simple_feature_expression(
+        self,
+        frame: nw.DataFrame[Any] | nw.LazyFrame[Any],
+        index_column: str,
+        feature: str,
+        no_fill_future_features: set[str],
+        first_timestamp: _TimestampBound,
+        last_valid_timestamps: dict[str, _TimestampBound],
+    ) -> nw.Expr:
+        values = nw.col(feature)
+        missing = self._missing_expression(feature)
+        imputed = nw.when(missing).then(nw.lit(self._imputation_values[feature])).otherwise(values)
+        if feature not in no_fill_future_features:
+            return imputed.alias(feature)
+
+        last_valid = last_valid_timestamps[feature]
+        if frame.implementation is nw.Implementation.POLARS or last_valid is not None:
+            cutoff = last_valid
+        else:
+            cutoff = first_timestamp
+        if cutoff is None:
+            return imputed.alias(feature)
+        return nw.when(nw.col(index_column) <= cutoff).then(imputed).otherwise(None).alias(feature)
+
+    def _transform_polars_simple(
+        self,
+        frame: pl.DataFrame,
+        index_column: str,
+        features: list[str],
+        no_fill_future_features: set[str],
+    ) -> pl.DataFrame:
+        last_valid_timestamps: dict[str, pl.Expr] = {}
+        if no_fill_future_features:
+            first_timestamp = pl.col(index_column).min()
+            for feature in no_fill_future_features:
+                missing = self._polars_missing_expression(feature)
+                last_valid_timestamps[feature] = pl.coalesce(
+                    [pl.when(~missing).then(pl.col(index_column)).max(), first_timestamp]
+                )
+
+        expressions: list[pl.Expr] = []
+        for feature in features:
+            values = pl.col(feature)
+            missing = self._polars_missing_expression(feature)
+            imputed = pl.when(missing).then(pl.lit(self._imputation_values[feature])).otherwise(values)
+            if feature in no_fill_future_features:
+                imputed = (
+                    pl.when(pl.col(index_column) <= last_valid_timestamps[feature])
+                    .then(imputed)
+                    .otherwise(None)
+                )
+            expressions.append(imputed.alias(feature))
+        return frame.with_columns(expressions)
+
+    def _polars_missing_expression(self, feature: str) -> pl.Expr:
+        values = pl.col(feature)
+        if np.isnan(self.missing_value):
+            return values.is_null() | values.is_nan().fill_null(value=False)
+        return values.is_null() | (values == self.missing_value)
+
     def _missing_expression(self, feature: str) -> nw.Expr:
         values = nw.col(feature)
         if np.isnan(self.missing_value):
-            return values.is_null() | values.is_nan().fill_null(False)
+            return values.is_null() | values.is_nan().fill_null(value=False)
         return values.is_null() | (values == self.missing_value)
 
     def _collect_no_fill_future_bounds(
@@ -362,7 +478,7 @@ class Imputer(BaseConfig, TimeSeriesTransform):
         frame: nw.DataFrame[Any] | nw.LazyFrame[Any],
         index_column: str,
         features: set[str],
-    ) -> tuple[Any, dict[str, Any]]:
+    ) -> tuple[_TimestampBound, dict[str, _TimestampBound]]:
         if not features:
             return None, {}
 
@@ -380,8 +496,10 @@ class Imputer(BaseConfig, TimeSeriesTransform):
             ]
         )
         summary = collect_if_lazy(frame.select(expressions))
-        first_timestamp = summary.get_column(first_timestamp_alias).to_list()[0]
-        last_valid_timestamps = {feature: summary.get_column(feature).to_list()[0] for feature in features}
+        first_timestamp = cast(_TimestampBound, summary.get_column(first_timestamp_alias).to_list()[0])
+        last_valid_timestamps = {
+            feature: cast(_TimestampBound, summary.get_column(feature).to_list()[0]) for feature in features
+        }
         return first_timestamp, last_valid_timestamps
 
     @override

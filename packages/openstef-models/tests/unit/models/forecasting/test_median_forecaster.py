@@ -52,7 +52,7 @@ def test_median_returns_median():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_handles_some_missing_data():
@@ -91,7 +91,7 @@ def test_median_handles_some_missing_data():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_handles_missing_data_for_some_horizons():
@@ -130,7 +130,7 @@ def test_median_handles_missing_data_for_some_horizons():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_handles_all_missing_data():
@@ -175,7 +175,7 @@ def test_median_handles_all_missing_data():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_uses_lag_features_if_available():
@@ -214,7 +214,7 @@ def test_median_uses_lag_features_if_available():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_handles_small_gap():
@@ -243,7 +243,13 @@ def test_median_handles_small_gap():
     )
 
     # Remove the second row to create a small gap
-    training_input_data.data = training_input_data.data[training_input_data.data.index != "2023-01-01T01:00"]
+    input_native = training_input_data.to_pandas()
+    training_input_data = ForecastInputDataset(
+        data=input_native.drop(index=pd.Timestamp("2023-01-01T01:00")),
+        sample_interval=training_input_data.sample_interval,
+        target_column=training_input_data.target_column,
+        forecast_start=training_input_data.forecast_start,
+    )
 
     expected_result = ForecastDataset(
         data=pd.DataFrame(
@@ -265,7 +271,7 @@ def test_median_handles_small_gap():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_pandas(), expected_result.to_pandas(), check_freq=False)
 
 
 def test_median_handles_large_gap():
@@ -286,9 +292,10 @@ def test_median_handles_large_gap():
         load_lag_PT2H=[16.0, 17.0, 18.0],
     )
 
-    training_data = training_data_1
-
-    training_data.data = pd.concat([training_data_1.data, training_data_2.data])
+    training_data = training_data_1.copy_with(
+        data=pd.concat([training_data_1.to_native(), training_data_2.to_native()]),
+        is_sorted=True,
+    )
 
     training_input_data = ForecastInputDataset.from_timeseries(
         dataset=training_data,
@@ -316,7 +323,7 @@ def test_median_handles_large_gap():
 
     # Assert
     assert result.sample_interval == expected_result.sample_interval
-    pd.testing.assert_frame_equal(result.data, expected_result.data)
+    pd.testing.assert_frame_equal(result.to_native(), expected_result.to_native(), check_freq=False)
 
 
 def test_median_fit_with_missing_features_raises():
@@ -341,13 +348,12 @@ def test_median_fit_with_missing_features_raises():
     model.fit(training_input_data)
 
     # Create prediction data missing one lag feature
-    prediction_data = training_data.data.copy()
-    prediction_data = prediction_data.drop(columns=["load_lag_PT3H"])
+    prediction_data = training_data.to_native().drop(columns=["load_lag_PT3H"])
     prediction_input_data = ForecastInputDataset(
         data=prediction_data,
         target_column="load",
         forecast_start=index[0],
-        sample_interval=training_input_data._sample_interval,
+        sample_interval=training_input_data.sample_interval,
     )
 
     # Act & Assert

@@ -299,10 +299,10 @@ class XGBoostForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
     def is_fitted(self) -> bool:
         return self._xgboost_model.__sklearn_is_fitted__()
 
-    def _prepare_fit_input(self, data: ForecastInputDataset) -> tuple[pd.DataFrame, np.ndarray, pd.Series]:
-        input_data: pd.DataFrame = data.input_data()
+    def _prepare_fit_input(self, data: ForecastInputDataset) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+        input_data = self._input_data_as_pandas(data)
         # Scale the target variable
-        target: np.ndarray = np.asarray(data.target_series.values)
+        target = data.target_series.to_numpy()
         if self._target_scaler is not None:
             target = self._target_scaler.transform(target.reshape(-1, 1)).flatten()
         # Reshape target for multi-quantile objectives
@@ -312,13 +312,13 @@ class XGBoostForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             objective=self.hyperparams.objective,
         )
         # Prepare sample weights
-        sample_weight: pd.Series = data.sample_weight_series
+        sample_weight = data.sample_weight_series.to_numpy()
         return input_data, target, sample_weight
 
     @override
     def fit(self, data: ForecastInputDataset, data_val: ForecastInputDataset | None = None) -> None:
         # Fit the target scaler
-        target: np.ndarray = np.asarray(data.target_series.values)
+        target = data.target_series.to_numpy()
         if self._target_scaler is not None:
             self._target_scaler.fit(target.reshape(-1, 1))
 
@@ -349,7 +349,7 @@ class XGBoostForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
             raise NotFittedError(self.__class__.__name__)
 
         # Get input features for prediction
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
         # Generate predictions
         predictions_array: np.ndarray = self._xgboost_model.predict(input_data).reshape(-1, len(self.quantiles))
 
@@ -381,7 +381,7 @@ class XGBoostForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         if not self.is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        input_data: pd.DataFrame = data.input_data(start=data.forecast_start)
+        input_data = self._input_data_as_pandas(data, start=data.forecast_start)
         contribs = get_median_shap_contribs(self._xgboost_model.get_booster(), input_data, self.quantiles)
 
         # Inverse transform for target scaling

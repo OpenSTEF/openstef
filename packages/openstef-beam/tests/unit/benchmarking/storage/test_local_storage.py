@@ -142,8 +142,26 @@ def test_save_and_load_backtest_output(
     assert local_storage.has_backtest_output(target)
 
     loaded_predictions = local_storage.load_backtest_output(target)
-    pd.testing.assert_frame_equal(loaded_predictions.data, predictions.data, check_freq=False)
+    pd.testing.assert_frame_equal(loaded_predictions.to_pandas(), predictions.to_pandas(), check_freq=False)
     assert loaded_predictions.sample_interval == predictions.sample_interval
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_load_backtest_output_uses_configured_backend(
+    temp_dir: Path,
+    target: BenchmarkTarget,
+    predictions: TimeSeriesDataset,
+    backend: str,
+):
+    # Arrange
+    storage = LocalBenchmarkStorage(base_path=temp_dir, dataframe_backend=backend)
+    storage.save_backtest_output(target, predictions)
+
+    # Act
+    loaded_predictions = storage.load_backtest_output(target)
+
+    # Assert
+    assert loaded_predictions.data.implementation.value == backend
 
 
 def test_save_and_load_evaluation_output(

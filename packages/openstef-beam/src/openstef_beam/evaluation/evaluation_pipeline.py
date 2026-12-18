@@ -10,11 +10,9 @@ analysis of how model performance varies across different operational conditions
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
-from typing import cast
 
-import pandas as pd
 from pydantic import Field
 
 from openstef_beam.evaluation.metric_providers import MetricProvider, ObservedProbabilityProvider
@@ -108,7 +106,7 @@ class EvaluationPipeline:
         predictions: TimeSeriesMixin,
         ground_truth: TimeSeriesMixin,
         target_column: str,
-        evaluation_mask: pd.DatetimeIndex | None = None,
+        evaluation_mask: Iterable[datetime] | None = None,
         reference_date: datetime | None = None,
     ) -> EvaluationReport:
         """Evaluates predictions against ground truth.
@@ -147,7 +145,7 @@ class EvaluationPipeline:
             target_column=target_column,
         )
         # Drop nans from ground truth to ensure clean join with predictions
-        ground_truth_data = ground_truth_data.pipe_pandas(pd.DataFrame.dropna)
+        ground_truth_data = ground_truth_data.drop_missing_target_values()
 
         subsets: list[EvaluationSubsetReport] = []
         for filtering, subset in self._iterate_subsets(
@@ -156,7 +154,7 @@ class EvaluationPipeline:
             evaluation_mask=evaluation_mask,
             target_column=target_column,
         ):
-            if subset.index.empty:
+            if len(subset.index) == 0:
                 _logger.warning("No overlapping data for filtering %s. Skipping.", filtering)
                 continue
 
@@ -182,7 +180,7 @@ class EvaluationPipeline:
         self,
         filtering: Filtering,
         predictions: ForecastDataset,
-        evaluation_mask: pd.DatetimeIndex | None = None,
+        evaluation_mask: Iterable[datetime] | None = None,
         reference_date: datetime | None = None,
     ) -> EvaluationSubsetReport:
         """Evaluates a single evaluation subset.
@@ -219,7 +217,7 @@ class EvaluationPipeline:
         predictions: TimeSeriesMixin,
         ground_truth_data: ForecastInputDataset,
         target_column: str,
-        evaluation_mask: pd.DatetimeIndex | None = None,
+        evaluation_mask: Iterable[datetime] | None = None,
     ) -> Iterator[tuple[Filtering, ForecastDataset]]:
         """Yields evaluation subsets filtered by available_at and lead_time.
 
@@ -233,12 +231,19 @@ class EvaluationPipeline:
 
             # Remove target column from predictions to avoid duplication
             if target_column in predictions_filtered.data.columns:
-                predictions_filtered = predictions_filtered.pipe_pandas(lambda df: df.drop(columns=[target_column]))
+                predictions_filtered = predictions_filtered.copy_with(
+                    data=predictions_filtered.data.drop(target_column),
+                    is_sorted=True,
+                )
 
             yield (
                 available_at,
                 ForecastDataset(
-                    data=ground_truth_data.data.join(predictions_filtered.data, how="inner"),
+                    data=ground_truth_data.data.join(
+                        predictions_filtered.data,
+                        how="inner",
+                        on=ground_truth_data.index_name,
+                    ),
                     sample_interval=predictions.sample_interval,
                     target_column=target_column,
                 ).filter_quantiles(quantiles=self.quantiles),
@@ -251,12 +256,19 @@ class EvaluationPipeline:
 
             # Remove target column from predictions to avoid duplication
             if target_column in predictions_filtered.data.columns:
-                predictions_filtered = predictions_filtered.pipe_pandas(lambda df: df.drop(columns=[target_column]))
+                predictions_filtered = predictions_filtered.copy_with(
+                    data=predictions_filtered.data.drop(target_column),
+                    is_sorted=True,
+                )
 
             yield (
                 lead_time,
                 ForecastDataset(
-                    data=ground_truth_data.data.join(predictions_filtered.data, how="inner"),
+                    data=ground_truth_data.data.join(
+                        predictions_filtered.data,
+                        how="inner",
+                        on=ground_truth_data.index_name,
+                    ),
                     sample_interval=predictions.sample_interval,
                     target_column=target_column,
                 ).filter_quantiles(quantiles=self.quantiles),
@@ -306,7 +318,7 @@ class EvaluationPipeline:
             windowed_metrics.append(
                 SubsetMetric(
                     window="global",
-                    timestamp=cast("pd.Series[pd.Timestamp]", subset.index).min().to_pydatetime(),
+                    timestamp=subset.index.min(),
                     metrics=merge_quantile_metrics(
                         [provider(subset, ground_truth) for provider in self.global_metric_providers]
                     ),

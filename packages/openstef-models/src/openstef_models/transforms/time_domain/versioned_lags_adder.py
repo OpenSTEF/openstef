@@ -10,9 +10,9 @@ forecasting where temporal dependencies matter but data availability varies.
 """
 
 from datetime import timedelta
-from typing import cast, override
+from typing import override
 
-import pandas as pd
+import narwhals as nw
 from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
@@ -123,21 +123,10 @@ class VersionedLagsAdder(BaseConfig, VersionedTimeSeriesTransform):
 
 
 def _transform_to_lag(data: TimeSeriesDataset, feature: str, lag: timedelta) -> TimeSeriesDataset:
-    # Shift timestamps forward by the lag duration
-    data_df = data.data.rename(columns={feature: f"{feature}_lag_{timedelta_to_isoformat(lag)}"})
-    shifted_index = cast(pd.DatetimeIndex, data_df.index) - lag
-    data_df.index = shifted_index
-
-    # Lagging adds a lot of new timepoints outside the original range.
-    # We filter to only keep timepoints within the original timestamp range.
-    mask = pd.Series(
-        (data_df.index >= data.data.index.min()) & (data_df.index <= data.data.index.max()),
-        index=data_df.index,
+    timestamp = nw.col(data.index_name)
+    shifted_data = (
+        data.data.rename({feature: f"{feature}_lag_{timedelta_to_isoformat(lag)}"})
+        .with_columns((timestamp - lag).alias(data.index_name))
+        .filter((timestamp >= data.index.min()) & (timestamp <= data.index.max()))
     )
-    data_df = data_df[mask]
-
-    return TimeSeriesDataset(
-        data=data_df,
-        sample_interval=data.sample_interval,
-        available_at_column=data.available_at_column,
-    )
+    return data.copy_with(data=shifted_data, is_sorted=True)

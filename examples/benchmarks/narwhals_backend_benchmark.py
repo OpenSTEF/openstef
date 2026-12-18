@@ -15,10 +15,12 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Literal, TypedDict, cast, override
 from unittest.mock import patch
 
+import narwhals as nw
 import pandas as pd
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
+from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
 from openstef_core.mixins import TransformPipeline
 from openstef_core.testing import load_liander_dataset
 from openstef_core.transforms import TimeSeriesTransform
@@ -40,8 +42,11 @@ from openstef_models.utils.feature_selection import Exclude
 if TYPE_CHECKING:
     from openstef_models.workflows.custom_forecasting_workflow import CustomForecastingWorkflow
 
-type Backend = Literal["pandas", "polars", "polars_lazy"]
+type Backend = Literal["pandas", "polars", "polars_lazy", "polars_scan_collect"]
 type Workload = Literal["preprocessing", "workflow"]
+
+SOURCE_WINDOW_START = datetime.fromisoformat("2024-03-01T00:00:00+00:00")
+SOURCE_WINDOW = timedelta(days=60)
 
 
 class BenchmarkResult(TypedDict):
@@ -50,6 +55,8 @@ class BenchmarkResult(TypedDict):
     workload: Workload
     backend: Backend
     scale_factor: int
+    input_collect_seconds: list[float]
+    input_collect_calls: list[int]
     pipeline_call_seconds: list[float]
     internal_collect_seconds: list[float]
     internal_collect_calls: list[int]
@@ -98,76 +105,82 @@ class _RateOfChangeAdder(BaseConfig, TimeSeriesTransform):
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
-        if isinstance(data.data, pd.DataFrame):
-            transformed = data.data.copy()
-            transformed[f"{self.feature}_roc"] = transformed[self.feature] - transformed[self.feature].shift(
-                self.window
-            )
-            return data.copy_with(data=transformed, is_sorted=True)
-
-        import narwhals as nw  # noqa: PLC0415 - Narwhals is only required by non-pandas benchmark cases.
-
-        from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries  # noqa: PLC0415
-
         frame, index_column = into_narwhals_timeseries(data.data)
         rate = nw.col(self.feature) - nw.col(self.feature).shift(self.window).over(order_by=index_column)
         transformed_data = to_native_timeseries(
             data.data, frame.with_columns(rate.alias(f"{self.feature}_roc")), index_column
         )
-        return data._copy_with_data(data=transformed_data)  # noqa: SLF001 - preserve backend and dataset metadata
+        return data.copy_with(data=transformed_data, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:
         return [f"{self.feature}_roc"]
 
 
-def load_source_dataset(*, scale_factor: int = 1) -> TimeSeriesDataset:
+def load_source_dataset(*, scale_factor: int = 1, lazy: bool = False) -> TimeSeriesDataset:
     """Load the tutorial fixture and repeat its fixed 60-day window for larger cases."""
     if scale_factor < 1:
         raise ValueError("scale_factor must be at least one")
 
-    source = load_liander_dataset()
-    start = datetime.fromisoformat("2024-03-01T00:00:00+00:00")
-    base = source.filter_by_range(start=start, end=start + timedelta(days=60))
-    native_base = base.to_native(collect=True)
-    if not isinstance(native_base, pd.DataFrame):
-        raise TypeError("The Liander benchmark fixture must load as a pandas DataFrame.")
-    if native_base.empty:
-        raise ValueError("The Liander benchmark fixture does not contain the requested 60-day window.")
+    source = load_liander_dataset(lazy=lazy)
+    base = source.filter_by_range(start=SOURCE_WINDOW_START, end=SOURCE_WINDOW_START + SOURCE_WINDOW)
+    import polars as pl  # noqa: PLC0415 - Polars is the canonical benchmark source backend.
+
+    native_base = base.to_native()
+    if not isinstance(native_base, pl.DataFrame | pl.LazyFrame):
+        raise TypeError("The Liander benchmark fixture must load as a Polars DataFrame or LazyFrame.")
     if scale_factor == 1:
         return base
 
-    span = native_base.index[-1] - native_base.index[0] + base.sample_interval
-    repeated = []
-    for offset in range(scale_factor):
-        chunk = native_base.copy()
-        chunk.index = chunk.index + offset * span
-        repeated.append(chunk)
-    expanded = pd.concat(repeated).sort_index()
+    span = SOURCE_WINDOW
+    repeated = [
+        native_base.with_columns((pl.col("timestamp") + offset * span).alias("timestamp"))
+        for offset in range(scale_factor)
+    ]
+    expanded = pl.concat(repeated).sort("timestamp")
     return TimeSeriesDataset(data=expanded, sample_interval=base.sample_interval, is_sorted=True)
 
 
 def dataset_for_backend(source: TimeSeriesDataset, backend: Backend) -> TimeSeriesDataset:
     """Build a fresh dataset in the requested backend before a timed workload."""
-    native_source = source.to_native(collect=True)
-    if not isinstance(native_source, pd.DataFrame):
-        raise TypeError("Benchmark source data must be pandas-backed before backend conversion.")
     if backend == "pandas":
-        return TimeSeriesDataset(data=native_source.copy(), sample_interval=source.sample_interval, is_sorted=True)
+        native_pandas = source.to_pandas()
+        if not isinstance(native_pandas, pd.DataFrame):
+            raise TypeError("Expected a pandas DataFrame for the pandas benchmark case.")
+        return TimeSeriesDataset(data=native_pandas, sample_interval=source.sample_interval, is_sorted=True)
 
     import polars as pl  # noqa: PLC0415 - Polars is an optional benchmark backend.
 
-    native_data = pl.from_pandas(native_source.reset_index())
-    if backend == "polars_lazy":
-        native_data = native_data.lazy()
+    if backend in ("polars_lazy", "polars_scan_collect"):
+        native_data = source.to_native()
+        if isinstance(native_data, pl.DataFrame):
+            native_data = native_data.lazy()
+        elif not isinstance(native_data, pl.LazyFrame):
+            raise TypeError("Benchmark source data must be Polars-backed before backend conversion.")
+    else:
+        native_data = source.to_native(collect=True)
+        if not isinstance(native_data, pl.DataFrame):
+            raise TypeError("Benchmark source data must be Polars-backed before backend conversion.")
     return TimeSeriesDataset(data=native_data, sample_interval=source.sample_interval, is_sorted=True)
+
+
+def materialize_dataset(dataset: TimeSeriesDataset) -> TimeSeriesDataset:
+    """Collect a Polars LazyFrame once while preserving dataset metadata."""
+    import polars as pl  # noqa: PLC0415 - Polars is an optional benchmark backend.
+
+    native_data = dataset.to_native()
+    if not isinstance(native_data, pl.LazyFrame):
+        raise TypeError("Expected a Polars LazyFrame to materialize.")
+    return dataset.copy_with(data=native_data.collect(), is_sorted=True)
 
 
 def preprocessing_input(source: TimeSeriesDataset, backend: Backend, *, scale_factor: int) -> TimeSeriesDataset:
     """Return the tutorial-sized preprocessing window in the requested backend."""
     dataset = dataset_for_backend(source, backend)
-    start = source.index[0].to_pydatetime()
-    return dataset.filter_by_range(start=start, end=start + timedelta(days=30 * scale_factor))
+    return dataset.filter_by_range(
+        start=SOURCE_WINDOW_START,
+        end=SOURCE_WINDOW_START + timedelta(days=30 * scale_factor),
+    )
 
 
 def workflow_inputs(
@@ -175,7 +188,7 @@ def workflow_inputs(
 ) -> tuple[TimeSeriesDataset, TimeSeriesDataset, datetime]:
     """Return quickstart-shaped training and prediction windows."""
     dataset = dataset_for_backend(source, backend)
-    train_start = source.index[0].to_pydatetime()
+    train_start = SOURCE_WINDOW_START
     forecast_start = train_start + timedelta(days=45 * scale_factor)
     forecast_end = forecast_start + timedelta(days=7)
     train_data = dataset.filter_by_range(start=train_start, end=forecast_start)
@@ -251,7 +264,7 @@ def _materialized_shape(dataset: TimeSeriesDataset, backend: Backend) -> tuple[i
     if backend == "pandas":
         if not isinstance(frame, pd.DataFrame):
             raise TypeError("Expected a pandas DataFrame for the pandas benchmark case.")
-        return frame.shape
+        return frame.shape[0], frame.shape[1] - 1
 
     import polars as pl  # noqa: PLC0415 - Polars is an optional benchmark backend.
 
@@ -276,8 +289,16 @@ def run_preprocessing_benchmark(
     if warmups < 0 or repeats < 1:
         raise ValueError("warmups must be non-negative and repeats must be at least one")
 
-    source = load_source_dataset(scale_factor=scale_factor)
+    source = load_source_dataset(scale_factor=scale_factor, lazy=backend in ("polars_lazy", "polars_scan_collect"))
     dataset = preprocessing_input(source, backend, scale_factor=scale_factor)
+    input_collect_seconds: list[float] = []
+    input_collect_calls: list[int] = []
+    if backend == "polars_scan_collect":
+        input_collect_started = perf_counter()
+        dataset = materialize_dataset(dataset)
+        input_collect_seconds.append(perf_counter() - input_collect_started)
+        input_collect_calls.append(1)
+
     pipeline_call_seconds: list[float] = []
     internal_collect_seconds: list[float] = []
     internal_collect_calls: list[int] = []
@@ -307,6 +328,8 @@ def run_preprocessing_benchmark(
         "workload": "preprocessing",
         "backend": backend,
         "scale_factor": scale_factor,
+        "input_collect_seconds": input_collect_seconds,
+        "input_collect_calls": input_collect_calls,
         "pipeline_call_seconds": pipeline_call_seconds,
         "internal_collect_seconds": internal_collect_seconds,
         "internal_collect_calls": internal_collect_calls,
@@ -330,8 +353,18 @@ def run_workflow_benchmark(
     if warmups < 0 or repeats < 1:
         raise ValueError("warmups must be non-negative and repeats must be at least one")
 
-    source = load_source_dataset(scale_factor=scale_factor)
-    train_data, predict_data, forecast_start = workflow_inputs(source, backend, scale_factor=scale_factor)
+    source = load_source_dataset(scale_factor=scale_factor, lazy=backend in ("polars_lazy", "polars_scan_collect"))
+    input_collect_seconds: list[float] = []
+    input_collect_calls: list[int] = []
+    if backend == "polars_scan_collect":
+        input_collect_started = perf_counter()
+        eager_source = materialize_dataset(source)
+        prepared_inputs = workflow_inputs(eager_source, "polars", scale_factor=scale_factor)
+        input_collect_seconds.append(perf_counter() - input_collect_started)
+        input_collect_calls.append(1)
+    else:
+        prepared_inputs = workflow_inputs(source, backend, scale_factor=scale_factor)
+
     fit_seconds: list[float] = []
     predict_seconds: list[float] = []
     internal_collect_seconds: list[float] = []
@@ -342,6 +375,8 @@ def run_workflow_benchmark(
     column_count = 0
 
     for iteration in range(warmups + repeats):
+        train_data, predict_data, forecast_start = prepared_inputs
+
         workflow = build_workflow()
         iteration_collect_durations: list[float] = []
         with _track_lazyframe_collections(backend, iteration_collect_durations):
@@ -368,6 +403,8 @@ def run_workflow_benchmark(
         "workload": "workflow",
         "backend": backend,
         "scale_factor": scale_factor,
+        "input_collect_seconds": input_collect_seconds,
+        "input_collect_calls": input_collect_calls,
         "pipeline_call_seconds": [],
         "internal_collect_seconds": internal_collect_seconds,
         "internal_collect_calls": internal_collect_calls,
@@ -408,7 +445,11 @@ def main() -> None:
     """Parse worker options, run the selected case, and emit its JSON result."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workload", choices=("preprocessing", "workflow"), required=True)
-    parser.add_argument("--backend", choices=("pandas", "polars", "polars_lazy"), required=True)
+    parser.add_argument(
+        "--backend",
+        choices=("pandas", "polars", "polars_lazy", "polars_scan_collect"),
+        required=True,
+    )
     parser.add_argument("--scale-factor", type=int, default=1)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
@@ -432,6 +473,7 @@ __all__ = [
     "dataset_for_backend",
     "load_source_dataset",
     "main",
+    "materialize_dataset",
     "preprocessing_input",
     "run_benchmark",
     "to_pandas",

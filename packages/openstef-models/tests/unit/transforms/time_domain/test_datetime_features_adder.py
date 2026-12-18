@@ -6,6 +6,7 @@
 
 from datetime import timedelta
 
+import narwhals as nw
 import pandas as pd
 import polars as pl
 import pytest
@@ -30,6 +31,7 @@ def test_datetime_features_basic():
     expected_cols = {
         "load",
         "temperature",
+        "timestamp",
         "is_week_day",
         "is_weekend_day",
         "is_sunday",
@@ -39,8 +41,8 @@ def test_datetime_features_basic():
     assert set(result.data.columns) == expected_cols
 
     # Original columns should be preserved with exact values
-    assert result.data["load"].iloc[0] == 100.0
-    assert result.data["temperature"].iloc[1] == 16.2
+    assert result.data["load"].to_list()[0] == 100.0
+    assert result.data["temperature"].to_list()[1] == 16.2
 
 
 def test_datetime_features_weekday_weekend():
@@ -56,10 +58,8 @@ def test_datetime_features_weekday_weekend():
     result = transform.transform(input_data)
 
     # Monday should be weekday, Saturday should be weekend
-    assert result.data.iloc[0]["is_week_day"] == 1
-    assert result.data.iloc[0]["is_weekend_day"] == 0
-    assert result.data.iloc[1]["is_week_day"] == 0
-    assert result.data.iloc[1]["is_weekend_day"] == 1
+    assert result.data["is_week_day"].to_list() == [1, 0]
+    assert result.data["is_weekend_day"].to_list() == [0, 1]
 
 
 def test_datetime_features_sunday_detection():
@@ -74,8 +74,7 @@ def test_datetime_features_sunday_detection():
     result = transform.transform(input_data)
 
     # Only Sunday should be marked as Sunday
-    assert result.data.iloc[0]["is_sunday"] == 0  # Saturday
-    assert result.data.iloc[1]["is_sunday"] == 1  # Sunday
+    assert result.data["is_sunday"].to_list() == [0, 1]  # Saturday, Sunday
 
 
 def test_datetime_features_month_quarter():
@@ -90,12 +89,8 @@ def test_datetime_features_month_quarter():
     result = transform.transform(input_data)
 
     # Check specific month and quarter values
-    assert result.data.iloc[0]["month_of_year"] == 1
-    assert result.data.iloc[0]["quarter_of_year"] == 1
-    assert result.data.iloc[1]["month_of_year"] == 4
-    assert result.data.iloc[1]["quarter_of_year"] == 2
-    assert result.data.iloc[2]["month_of_year"] == 10
-    assert result.data.iloc[2]["quarter_of_year"] == 4
+    assert result.data["month_of_year"].to_list() == [1, 4, 10]
+    assert result.data["quarter_of_year"].to_list() == [1, 2, 4]
 
 
 def test_datetime_features_onehot_encoding():
@@ -127,7 +122,7 @@ def test_features_added_matches_columns_without_onehot():
     transform = DatetimeFeaturesAdder(onehot_encode=False)
 
     result = transform.transform(dataset)
-    added = [col for col in result.data.columns if col != "load"]
+    added = [col for col in result.feature_names if col != "load"]
 
     assert set(transform.features_added()) == set(added)
 
@@ -142,7 +137,7 @@ def test_features_added_matches_columns_with_onehot():
     transform = DatetimeFeaturesAdder(onehot_encode=True)
 
     result = transform.transform(dataset)
-    added = [col for col in result.data.columns if col != "load"]
+    added = [col for col in result.feature_names if col != "load"]
 
     assert set(transform.features_added()) == set(added)
     assert all(f"month_{month}" in added for month in range(1, 13))
@@ -168,8 +163,12 @@ def test_datetime_features_preserve_polars_and_match_pandas(lazy: bool, onehot_e
     result = DatetimeFeaturesAdder(onehot_encode=onehot_encode).transform(TimeSeriesDataset(data, timedelta(days=1)))
 
     # Assert
-    assert isinstance(result.data, pl.LazyFrame if lazy else pl.DataFrame)
-    result_data = result.data.collect() if lazy else result.data
-    assert set(result_data.columns) - {"timestamp"} == set(expected.columns)
-    for column in expected.columns:
-        assert result_data.get_column(column).to_list() == expected[column].tolist()
+    assert isinstance(result.data, nw.LazyFrame if lazy else nw.DataFrame)
+    native_result = result.to_native()
+    assert isinstance(native_result, pl.LazyFrame if lazy else pl.DataFrame)
+    result_data = native_result.collect() if lazy else native_result
+    feature_columns = [column for column in expected.columns if column != "timestamp"]
+    assert set(result_data.columns) - {"timestamp"} == set(feature_columns)
+    assert result_data.get_column("timestamp").to_list() == expected["timestamp"].to_list()
+    for column in feature_columns:
+        assert result_data.get_column(column).to_list() == expected[column].to_list()
