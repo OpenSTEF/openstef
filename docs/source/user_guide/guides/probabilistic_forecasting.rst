@@ -29,12 +29,22 @@ contains:
 - One ``quantile_PXX`` column per requested quantile level (e.g.,
   ``quantile_P10``, ``quantile_P50``, ``quantile_P90``).
 - The median (P50) doubles as the point forecast.
+- A ``forecast_mean`` column and a ``stdev`` column, if a standard deviation
+  method is configured (see :ref:`stdev-methods` below). These non-quantile
+  columns are permitted alongside the quantile columns.
 - All quantiles share the same datetime index and horizon metadata as the
   input.
+
+You can access the computed mean via the
+:attr:`~openstef_core.datasets.ForecastDataset.forecast_mean_series` property,
+and the standard deviation via
+:attr:`~openstef_core.datasets.ForecastDataset.standard_deviation_series`.
 
 Quantiles are sorted at postprocessing time
 (:class:`~openstef_models.transforms.postprocessing.quantile_sorter.QuantileSorter`),
 so you can rely on ``quantile_P10 <= quantile_P50 <= quantile_P90`` row-by-row.
+The sorter preserves NaN positions, so missing quantiles are not shifted to
+other probability levels.
 
 .. figure:: /images/guides/probabilistic_fan_chart.svg
    :alt: A probabilistic forecast showing the median load prediction with
@@ -104,9 +114,41 @@ All forecaster models in OpenSTEF support quantile prediction. You configure whi
        model_id="my_forecast",
        model="gblinear",
        quantiles=[Q(0.05), Q(0.1), Q(0.3), Q(0.5), Q(0.7), Q(0.9), Q(0.95)],
+       stdev_method="quantile_moments",
    )
 
 The median quantile (P50) serves as the point forecast. The outer quantiles define prediction intervals of varying width.
+
+.. _stdev-methods:
+
+Standard Deviation Methods
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The ``stdev_method`` field on :class:`~openstef_models.presets.ForecastingWorkflowConfig` controls how the forecast standard deviation (and, where applicable, the forecast mean) are computed. Two methods are available:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * - Method
+     - Transform
+     - Description
+   * - ``"quantile_moments"``
+     - :class:`~openstef_models.transforms.postprocessing.QuantileMomentsAdder`
+     - Computes forecast mean and standard deviation directly from the
+       available quantile columns using numerical integration over the
+       quantile function. No distributional assumptions are required.
+   * - ``"residuals"``
+     - :class:`~openstef_models.transforms.postprocessing.ResidualsStandardDeviationAdder`
+     - Learns hour-specific uncertainty from historical forecast residuals
+       during training and applies it at prediction time. Can optionally
+       generate quantiles under a normal-distribution assumption.
+
+.. note::
+
+   The ``stdev_method`` field is required. Existing configurations that relied
+   on the previous implicit residual-based behaviour should be updated to set
+   ``stdev_method="residuals"`` explicitly.
 
 How Each Model Produces Quantiles
 ---------------------------------
@@ -257,11 +299,11 @@ Key metrics for probabilistic forecast quality include:
 - **Sharpness**: the width of prediction intervals (narrower is better, given proper calibration)
 - **Pinball loss**: the proper scoring rule for quantile forecasts, penalizing both miscalibration and lack of sharpness
 
-See :doc:`/user_guide/guides/backtesting_tutorial` for how to evaluate forecast quality on historical data.
+See :doc:`/user_guide/guides/backtesting` for how to evaluate forecast quality on historical data.
 
 .. seealso::
 
    - :doc:`/user_guide/guides/forecasting` for the overall forecasting workflow (fitting, predicting, model selection).
    - :doc:`/user_guide/concepts/models` for understanding how different model types compare.
-   - :doc:`/user_guide/guides/backtesting_tutorial` for evaluating forecast performance systematically.
+   - :doc:`/user_guide/guides/backtesting` for evaluating forecast performance systematically.
    - :doc:`/user_guide/guides/reliability_fallback` for operational concerns like fallback behavior when data is missing.

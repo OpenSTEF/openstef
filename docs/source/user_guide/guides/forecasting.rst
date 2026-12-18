@@ -42,6 +42,7 @@ OpenSTEF returns a :class:`~openstef_core.datasets.validated_datasets.ForecastDa
 
 - **Point forecasts** (the median or expected value).
 - **Optional quantile forecasts** representing prediction intervals (e.g., the 10th and 90th percentiles).
+- **Optional summary statistics** such as ``forecast_mean`` and ``forecast_stdev``, added by the configured standard deviation method (see :ref:`stdev_method_choice`). Access these via the :attr:`~openstef_core.datasets.validated_datasets.ForecastDataset.forecast_mean_series` and :attr:`~openstef_core.datasets.validated_datasets.ForecastDataset.standard_deviation_series` properties.
 
 The result is a validated, datetime-indexed dataset that you can directly use for operational decisions. For details on probabilistic output, see :doc:`/user_guide/guides/probabilistic_forecasting`.
 
@@ -113,29 +114,57 @@ The ``fit()`` method returns a :class:`~openstef_models.models.forecasting_model
 
 1. **Preprocessing**: New data passes through the same preprocessing pipeline used during training, ensuring feature consistency.
 2. **Forecaster.predict()**: The model generates raw predictions.
-3. **Postprocessing**: A separate :class:`~openstef_core.mixins.transform.TransformPipeline` applies quantile sorting (via :class:`~openstef_models.transforms.postprocessing.quantile_sorter.QuantileSorter`) and the configured standard deviation method (see below).
+3. **Postprocessing**: A separate :class:`~openstef_core.mixins.transform.TransformPipeline` applies quantile sorting (via :class:`~openstef_models.transforms.postprocessing.quantile_sorter.QuantileSorter`) and the configured standard deviation method (see :ref:`stdev_method_choice`).
 4. **Callbacks**: The final :class:`~openstef_core.datasets.validated_datasets.ForecastDataset` is passed to callbacks for logging or downstream delivery.
 
+.. _stdev_method_choice:
+
 Choosing a Standard Deviation Method
-------------------------------------
+-------------------------------------
 
-Both ``ForecastingWorkflowConfig`` and ``EnsembleForecastingWorkflowConfig``
-accept ``stdev_method="quantiles"`` (the default) or ``stdev_method="residuals"``.
+``ForecastingWorkflowConfig`` requires a ``stdev_method`` field that selects how
+forecast uncertainty is summarized. ``EnsembleForecastingWorkflowConfig`` accepts
+the same option. The two supported values are ``"quantiles"`` (the default) and
+``"residuals"``.
 
-* **Quantiles**: ``QuantileMomentsAdder`` estimates ``forecast_mean`` and ``stdev``
-  from the sorted forecast quantiles at their actual probability levels.
-  Each row uses its available range; endpoints are not fixed to P05 and P95,
-  and missing tails are not extrapolated. At least two quantile columns are
-  required. A dataset containing only P50 raises ``ValueError``. Within a
-  multi-quantile dataset, rows with insufficient finite values or remaining
-  crossings receive NaN moments.
-* **Residuals**: ``ResidualsStandardDeviationAdder`` learns hour-specific
-  standard deviations from historical target-minus-P50 errors during fitting.
-  This supports P50-only forecasts if enough historical residuals are available.
-  It does not calculate ``forecast_mean``; P50 remains the median.
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * - Method
+     - Transform
+     - Behaviour
+   * - ``"quantiles"``
+     - :class:`~openstef_models.transforms.postprocessing.quantile_moments_adder.QuantileMomentsAdder`
+     - Estimates ``forecast_mean`` and ``forecast_stdev`` from the sorted forecast
+       quantiles at their actual probability levels. Each row uses its available
+       range; endpoints are not fixed to P05 and P95, and missing tails are not
+       extrapolated. At least two quantile columns are required. A dataset
+       containing only P50 raises ``ValueError``. Rows with insufficient finite
+       values or remaining crossings receive NaN moments.
+   * - ``"residuals"``
+     - :class:`~openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder`
+     - Learns hour-specific standard deviations from historical target-minus-P50
+       errors during fitting. Supports P50-only forecasts if enough historical
+       residuals are available. Does not calculate ``forecast_mean``; P50 remains
+       the median.
 
 For P50-only forecasts, set ``stdev_method="residuals"`` to use
-``ResidualsStandardDeviationAdder``.
+:class:`~openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder`.
+
+.. warning::
+
+   ``stdev_method`` is a required field on ``ForecastingWorkflowConfig``. Existing
+   configuration files that omit it will raise a validation error. Add
+   ``stdev_method: "quantiles"`` (or ``"residuals"``) to restore the previous
+   behaviour.
+
+.. note::
+
+   The former ``ConfidenceIntervalApplicator`` class has been renamed to
+   :class:`~openstef_models.transforms.postprocessing.residuals_standard_deviation_adder.ResidualsStandardDeviationAdder`.
+   Importing from the old module path still works but emits a ``DeprecationWarning``.
+   Update your imports before the compatibility shim is removed.
 
 Model Reuse
 -----------
@@ -162,7 +191,7 @@ A minimal production setup using a Preset looks like this:
 
    from openstef_models.presets import create_forecasting_workflow, ForecastingWorkflowConfig
 
-   config = ForecastingWorkflowConfig(model_id="my_substation_01", ...)
+   config = ForecastingWorkflowConfig(model_id="my_substation_01", stdev_method="quantiles", ...)
    workflow = create_forecasting_workflow(config=config)
 
 The workflow object exposes ``fit(data)`` and ``predict(data)`` at the top level. The Preset handles wiring up preprocessing, postprocessing, callbacks, and storage based on your configuration.
