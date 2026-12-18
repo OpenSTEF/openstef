@@ -40,10 +40,11 @@ point per target). Lower is better.
 
 **Takeaways**
 
-- **Chronos-2**, a zero-shot foundation model that is not trained on this data, posts
-  the lowest aggregate ``rCRPS`` and ``rMAE`` on this benchmark; its compact ``small``
-  variant is close behind. It is heavier at inference than the classical models — see
-  the :ref:`Model Selection Guide <concept_models>` for the trade-offs.
+- **Chronos-3**, a zero-shot foundation model that is not trained on this data, posts
+  the lowest aggregate ``rCRPS`` and ``rMAE`` on this benchmark. Every Chronos-3 size
+  matches or beats both Chronos-2 sizes in every cell. ``base`` gains little over
+  ``small`` and is worse on the peak-weighted solar score (0.078 vs 0.074). See the
+  :ref:`Model Selection Guide <concept_models>` for the inference-cost trade-offs.
 - Among the **trained** models, the **ensemble** is the strongest and most consistent
   across groups, with **GBLinear** a close, dependable second — especially where
   extrapolation beyond the training range matters (congestion).
@@ -168,20 +169,48 @@ column is in bold.
      - 0.068
      - 0.047
      - 0.080
-   * - Chronos-2 (small)
-     - 0.054
+   * - Chronos-2 (small, 28M)
+     - 0.053
      - 0.044
-     - 0.052
-     - 0.061
+     - 0.051
+     - 0.060
      - 0.046
-     - 0.075
-   * - Chronos-2
-     - **0.051**
-     - **0.041**
-     - **0.049**
-     - **0.058**
-     - **0.043**
-     - **0.074**
+     - 0.074
+   * - Chronos-2 (base, 120M)
+     - 0.051
+     - 0.041
+     - 0.049
+     - 0.058
+     - 0.043
+     - 0.072
+   * - Chronos-3 (tiny, 25M)
+     - 0.050
+     - 0.041
+     - 0.049
+     - 0.056
+     - 0.042
+     - 0.071
+   * - Chronos-3 (mini, 46M)
+     - 0.049
+     - 0.040
+     - 0.047
+     - 0.055
+     - 0.041
+     - 0.069
+   * - Chronos-3 (small, 156M)
+     - **0.047**
+     - 0.039
+     - **0.046**
+     - **0.053**
+     - **0.040**
+     - 0.068
+   * - Chronos-3 (base, 473M)
+     - **0.047**
+     - **0.038**
+     - **0.046**
+     - **0.053**
+     - **0.040**
+     - **0.067**
 
 .. list-table:: rCRPS - sample-weighted / peak-focused (lower is better)
    :header-rows: 1
@@ -214,22 +243,50 @@ column is in bold.
      - 0.049
      - 0.060
      - 0.075
-     - **0.078**
-     - **0.109**
-   * - Chronos-2 (small)
+     - 0.078
+     - 0.109
+   * - Chronos-2 (small, 28M)
      - 0.062
-     - 0.045
+     - 0.044
      - 0.053
-     - 0.065
+     - 0.064
      - 0.087
      - 0.110
-   * - Chronos-2
-     - **0.059**
-     - **0.042**
-     - **0.050**
-     - **0.062**
-     - 0.081
-     - **0.109**
+   * - Chronos-2 (base, 120M)
+     - 0.059
+     - 0.042
+     - 0.050
+     - 0.062
+     - 0.080
+     - 0.109
+   * - Chronos-3 (tiny, 25M)
+     - 0.057
+     - 0.041
+     - 0.049
+     - 0.060
+     - 0.076
+     - 0.098
+   * - Chronos-3 (mini, 46M)
+     - 0.056
+     - 0.040
+     - 0.048
+     - 0.059
+     - 0.076
+     - 0.098
+   * - Chronos-3 (small, 156M)
+     - **0.054**
+     - **0.039**
+     - **0.046**
+     - **0.057**
+     - **0.074**
+     - **0.095**
+   * - Chronos-3 (base, 473M)
+     - 0.055
+     - **0.039**
+     - 0.047
+     - **0.057**
+     - 0.078
+     - 0.096
 
 .. list-table:: rMAE (P50) - median point forecast (lower is better)
    :header-rows: 1
@@ -264,20 +321,48 @@ column is in bold.
      - 0.093
      - 0.067
      - 0.110
-   * - Chronos-2 (small)
-     - 0.076
+   * - Chronos-2 (small, 28M)
+     - 0.075
      - 0.062
-     - 0.073
-     - 0.086
-     - 0.066
-     - 0.105
-   * - Chronos-2
-     - **0.072**
-     - **0.058**
-     - **0.069**
-     - **0.082**
-     - **0.062**
-     - **0.103**
+     - 0.072
+     - 0.084
+     - 0.065
+     - 0.104
+   * - Chronos-2 (base, 120M)
+     - 0.072
+     - 0.058
+     - 0.069
+     - 0.081
+     - 0.062
+     - 0.101
+   * - Chronos-3 (tiny, 25M)
+     - 0.070
+     - 0.057
+     - 0.068
+     - 0.079
+     - 0.060
+     - 0.099
+   * - Chronos-3 (mini, 46M)
+     - 0.069
+     - 0.056
+     - 0.067
+     - 0.077
+     - 0.059
+     - 0.097
+   * - Chronos-3 (small, 156M)
+     - **0.067**
+     - 0.055
+     - **0.064**
+     - **0.075**
+     - 0.058
+     - 0.096
+   * - Chronos-3 (base, 473M)
+     - **0.067**
+     - **0.054**
+     - **0.064**
+     - **0.075**
+     - **0.057**
+     - **0.094**
 
 How These Numbers Were Produced
 -------------------------------
@@ -294,9 +379,11 @@ How These Numbers Were Produced
      - ``xgboost`` (:class:`~openstef_models.models.forecasting.xgboost_forecaster.XGBoostForecaster`),
        ``gblinear`` (:class:`~openstef_models.models.forecasting.gblinear_forecaster.GBLinearForecaster`),
        ``ensemble`` (an openstef-meta learned-weight combination of LightGBM and
-       GBLinear base models), and the **zero-shot Chronos-2** foundation model
-       (``base`` and ``small``) run via ONNX with no training — see
+       GBLinear base models), and the **zero-shot Chronos-2** (``base`` and ``small``)
+       and **Chronos-3** (``tiny``, ``mini``, ``small``, ``base``) foundation models, run
+       via ONNX with no training and without text steering — see
        :doc:`Foundation-Model Forecasting </tutorials/foundation_model_forecasting>`.
+       The Chronos rows come from one zero-shot run; the baseline rows are unchanged.
    * - Forecast moment
      - Day-ahead, with all inputs restricted to what was available at **D-1 06:00**
        (no future data leakage).

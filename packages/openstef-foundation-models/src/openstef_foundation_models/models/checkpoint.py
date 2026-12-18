@@ -97,6 +97,12 @@ class CheckpointMetadata(BaseConfig):
         "the covariate count while leaving the batch dynamic. Consumed only by the forecaster, which "
         "pads/validates a series' covariate columns to it.",
     )
+    text_embed_dim: int | None = Field(
+        default=None,
+        gt=0,
+        description="Width of each text-embedding slot the graph accepts, or None if the graph has no text inputs. "
+        "The forecaster sends empty masked slots of this width.",
+    )
 
     @property
     def horizon_length(self) -> int:

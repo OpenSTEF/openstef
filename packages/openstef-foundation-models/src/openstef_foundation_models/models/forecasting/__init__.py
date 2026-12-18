@@ -10,12 +10,18 @@ themselves dependency-free: the heavy runtime (ONNX Runtime) lives in the
 injected backend, not here.
 """
 
-from openstef_foundation_models.models.forecasting.chronos2_forecaster import (
+from openstef_foundation_models.models.forecasting.chronos import (
     Chronos2Forecaster,
     Chronos2HyperParams,
+    Chronos3Forecaster,
+    Chronos3HyperParams,
+    ChronosHyperParams,
 )
 
 __all__ = [
     "Chronos2Forecaster",
     "Chronos2HyperParams",
+    "Chronos3Forecaster",
+    "Chronos3HyperParams",
+    "ChronosHyperParams",
 ]
