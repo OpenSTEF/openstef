@@ -41,12 +41,13 @@ def test_chronos3_variants_share_one_repo_and_live_in_a_size_folder() -> None:
     assert checkpoint.filename == "chronos-3-tiny/chronos-3-tiny_static.onnx"
 
 
-def test_chronos3_base_rejects_the_static_variant_it_does_not_publish() -> None:
-    """Base has no static file on the Hub, so asking for one fails before any download."""
+@pytest.mark.parametrize("size", [Chronos3.SMALL, Chronos3.BASE], ids=["small", "base"])
+def test_chronos3_dynamic_only_sizes_reject_the_static_variant(size: Chronos3) -> None:
+    """Small and base publish no static file on the Hub, so asking for one fails before any download."""
     # Act / Assert: the error names the dynamic variant as the fallback
     with pytest.raises(ValueError, match="dynamic variant"):
-        Chronos3.BASE.checkpoint(CheckpointVariant.STATIC)
-    assert Chronos3.BASE.checkpoint().filename == "chronos-3-base/chronos-3-base.onnx"
+        size.checkpoint(CheckpointVariant.STATIC)
+    assert size.checkpoint().filename == f"{size.value}/{size.value}.onnx"
 
 
 def test_chronos3_resolve_fetches_sidecar_from_the_size_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -112,8 +112,7 @@ class Chronos3(StrEnum):
     All sizes live in ``OpenSTEF/chronos-3-onnx``, one folder per size. The checkpoint points at the
     size's own folder, so only that size's files are downloaded.
 
-    TINY is the default. The other sizes are available for users who accept the extra compute; they are not in
-    the default CI export matrix until validated.
+    TINY is the default. The other sizes are available for users who accept the extra compute.
     """
 
     TINY = "chronos-3-tiny"
@@ -125,13 +124,13 @@ class Chronos3(StrEnum):
     def publishes_static(self) -> bool:
         """Whether this size has a static-shape variant on the Hub.
 
-        BASE ships dynamic only: its static graph needs about 12 GB to load in ONNX Runtime, against about 2 GB
-        for the dynamic graph, and the static variant only buys speed.
+        SMALL and BASE ship dynamic only: their static graphs need several GB to load in ONNX Runtime, against
+        about 2 GB for the dynamic graph, and the static variant only buys speed.
 
         Returns:
-            ``False`` for BASE, ``True`` for the other sizes.
+            ``True`` for TINY and MINI, ``False`` for SMALL and BASE.
         """
-        return self is not Chronos3.BASE
+        return self not in (Chronos3.SMALL, Chronos3.BASE)
 
     def checkpoint(
         self,
