@@ -9,6 +9,7 @@ exercise the forecaster's pre- and post-processing without ONNX Runtime or any
 checkpoint artifact.
 """
 
+import logging
 from collections.abc import Mapping
 from datetime import timedelta
 
@@ -531,6 +532,58 @@ def _forecaster_with_window(backend: RecordingBackend, **window: timedelta) -> C
     )
 
 
+STATIC_MAX_COVARIATES = 2
+
+
+class StaticShapeBackend:
+    """A stub backend for a static-shape checkpoint, strict about its frozen row count.
+
+    Like ONNX Runtime on a graph with every axis frozen, :meth:`run` rejects any call whose
+    row count is not ``1 + max_covariates`` (exactly one window). The output of each row
+    depends on that row's last context value, so different windows give different forecasts.
+    """
+
+    def __init__(self, metadata: CheckpointMetadata) -> None:
+        self._metadata = metadata
+        self.row_counts: list[int] = []
+
+    @property
+    def metadata(self) -> CheckpointMetadata:
+        return self._metadata
+
+    def run(self, inputs: Mapping[str, np.ndarray]) -> Mapping[str, np.ndarray]:
+        rows = inputs["context"].shape[0]
+        expected = 1 + (self._metadata.max_covariates or 0)
+        if rows != expected:
+            msg = f"Got invalid dimensions for input: group_ids Got: {rows} Expected: {expected}"
+            raise ValueError(msg)
+        self.row_counts.append(rows)
+        horizon = self._metadata.horizon_length
+        ramp = np.arange(len(NATIVE_QUANTILES), dtype=np.float32) * 10.0
+        last_context = inputs["context"][:, -1].astype(np.float32)
+        output = last_context[:, None, None] + ramp[None, :, None] + np.zeros((1, 1, horizon), dtype=np.float32)
+        return {self._metadata.output_name: output}
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def static_backend(metadata: CheckpointMetadata) -> StaticShapeBackend:
+    return StaticShapeBackend(
+        metadata.model_copy(update={"static_shapes": True, "max_covariates": STATIC_MAX_COVARIATES})
+    )
+
+
+@pytest.fixture
+def static_forecaster(static_backend: StaticShapeBackend) -> Chronos2Forecaster:
+    return Chronos2Forecaster(
+        backend=static_backend,
+        quantiles=[Quantile(0.1), Quantile(0.5), Quantile(0.9)],
+        horizons=[LeadTime.from_string("PT2H")],
+    )
+
+
 def test_window_steps_default_to_checkpoint_context_and_lead_derived_horizon(forecaster: Chronos2Forecaster) -> None:
     """Without a context override the context is the checkpoint context; a 2 h lead needs one 16-sample patch."""
     # Act / Assert
@@ -702,3 +755,76 @@ def test_hyperparams_reject_non_positive_context() -> None:
     # Act / Assert
     with pytest.raises(ValidationError):
         Chronos2HyperParams(context_length=timedelta(0))
+
+
+def _static_batch() -> list[ForecastInputDataset]:
+    """Three windows with distinct forecast starts, each with fewer covariates than the frozen axis."""
+    return [
+        _make_input_with_covariates(["temperature"], forecast_offset=80),
+        _make_input_with_covariates(["temperature"], forecast_offset=70),
+        _make_input_with_covariates(["temperature"], forecast_offset=60),
+    ]
+
+
+def test_predict_batch_on_static_checkpoint_runs_one_window_per_backend_call(
+    static_forecaster: Chronos2Forecaster, static_backend: StaticShapeBackend
+) -> None:
+    """A static-shape checkpoint takes one window per call, so a batch becomes one call per input."""
+    # Arrange
+    batch = _static_batch()
+
+    # Act
+    results = static_forecaster.predict_batch(batch)
+
+    # Assert: three calls of exactly 1 + max_covariates rows, three forecasts in input order.
+    assert static_backend.row_counts == [1 + STATIC_MAX_COVARIATES] * 3
+    assert len(results) == 3
+    for item, result in zip(batch, results, strict=True):
+        assert isinstance(result, ForecastDataset)
+        assert result.data.index[0].to_pydatetime() == item.forecast_start
+
+
+def test_predict_batch_on_static_checkpoint_matches_per_window_predict(
+    static_forecaster: Chronos2Forecaster,
+) -> None:
+    """Batched forecasts on a static checkpoint equal predicting each window separately."""
+    # Arrange
+    batch = _static_batch()
+
+    # Act
+    batched = static_forecaster.predict_batch(batch)
+    single = [static_forecaster.predict(item) for item in batch]
+
+    # Assert
+    for batched_result, single_result in zip(batched, single, strict=True):
+        assert isinstance(batched_result, ForecastDataset)
+        pd.testing.assert_frame_equal(batched_result.data, single_result.data)
+
+
+FORECASTER_LOGGER = "openstef_foundation_models.models.forecasting.chronos2_forecaster"
+
+
+def _is_forecaster_warning(record: logging.LogRecord) -> bool:
+    return record.name == FORECASTER_LOGGER and record.levelno == logging.WARNING
+
+
+def test_predict_batch_on_static_checkpoint_warns_once(
+    static_forecaster: Chronos2Forecaster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The one-window-per-call fallback is announced once per forecaster, and only for real batches."""
+    # Act: a single-input batch does not trigger the fallback, so it must not warn.
+    with caplog.at_level(logging.WARNING):
+        static_forecaster.predict_batch([_make_input()])
+    single_input_warnings = [record for record in caplog.records if _is_forecaster_warning(record)]
+
+    # Act: two multi-input batches warn only on the first.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        static_forecaster.predict_batch(_static_batch())
+        static_forecaster.predict_batch(_static_batch())
+    warnings = [record for record in caplog.records if _is_forecaster_warning(record)]
+
+    # Assert
+    assert single_input_warnings == []
+    assert len(warnings) == 1
+    assert "static shapes" in warnings[0].getMessage()
