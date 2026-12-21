@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from openstef_beam.evaluation import metric_providers
 from openstef_beam.evaluation.metric_providers import (
     CRPSSProvider,
     PeakBrierProvider,
@@ -307,3 +308,46 @@ def test_peak_brier_provider_scores_both_peak_directions() -> None:
     assert set(result["global"]) == provider.metric_names
     assert result["global"]["brier_score_pos"] == pytest.approx(((0.3 - 1) ** 2 + 0.3**2) / 2)
     assert result["global"]["brier_score_neg"] == pytest.approx((0.3**2 + (0.3 - 1) ** 2) / 2)
+
+
+def test_peak_brier_provider_is_exported_and_handles_unsorted_quantiles() -> None:
+    # Arrange: ForecastDataset preserves DataFrame column order, which may be unsorted
+    assert "PeakBrierProvider" in metric_providers.__all__
+
+    index = pd.date_range(datetime.fromisoformat("2025-05-16T00:00:00"), periods=2, freq="1h")
+    sorted_subset = ForecastDataset(
+        data=pd.DataFrame(
+            {
+                "load": [130.0, 100.0],
+                "quantile_P10": [80.0, 80.0],
+                "quantile_P50": [100.0, 100.0],
+                "quantile_P90": [120.0, 120.0],
+            },
+            index=index,
+        ),
+        target_column="load",
+        sample_interval=timedelta(hours=1),
+    )
+    unsorted_subset = ForecastDataset(
+        data=pd.DataFrame(
+            {
+                "load": [130.0, 100.0],
+                "quantile_P90": [120.0, 120.0],
+                "quantile_P50": [100.0, 100.0],
+                "quantile_P10": [80.0, 80.0],
+            },
+            index=index,
+        ),
+        target_column="load",
+        sample_interval=timedelta(hours=1),
+    )
+    provider = PeakBrierProvider(limit_pos=110.0, limit_neg=90.0)
+
+    # Act
+    expected = provider(sorted_subset)
+    actual = provider(unsorted_subset)
+
+    # Assert: unsorted quantile columns produce identical Brier scores (0.29 pos, 0.09 neg)
+    assert actual["global"]["brier_score_pos"] == pytest.approx(expected["global"]["brier_score_pos"])
+    assert actual["global"]["brier_score_neg"] == pytest.approx(expected["global"]["brier_score_neg"])
+    assert actual["global"]["brier_score_neg"] == pytest.approx(0.09)

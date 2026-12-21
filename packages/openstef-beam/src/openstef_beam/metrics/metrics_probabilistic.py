@@ -27,6 +27,7 @@ from openstef_core.types import Quantile
 
 _Q_05 = Quantile(0.05)
 _Q_95 = Quantile(0.95)
+_PRED_NDIM = 2
 
 type QuantileWeightingMethod = Literal["interval", "uniform"]
 
@@ -337,10 +338,18 @@ def _quantile_cdf(
     clamped to the outermost quantile levels outside the predicted range.
     Repeated quantile values form a jump: ``inclusive=True`` gives the right
     limit, P(Y <= threshold), and ``inclusive=False`` the left limit,
-    P(Y < threshold). Crossed quantiles are sorted per row.
+    P(Y < threshold). Quantile levels and crossed predictions are sorted
+    ascending per row.
     """
-    levels = np.asarray(quantiles, dtype=float)
-    values = np.sort(np.asarray(y_pred, dtype=float), axis=1)
+    levels = np.sort(np.asarray(quantiles, dtype=float))
+    raw_values = np.asarray(y_pred, dtype=float)
+    if raw_values.ndim != _PRED_NDIM or levels.size == 0 or raw_values.shape[1] != levels.size:
+        msg = (
+            f"Expected 2D y_pred with non-empty matching quantiles, "
+            f"got shape {raw_values.shape} and {levels.size} quantiles."
+        )
+        raise ValueError(msg)
+    values = np.sort(raw_values, axis=1)
     last = levels.size - 1
 
     # Number of predicted quantiles on the low side of the threshold.
@@ -382,7 +391,7 @@ def brier_score(
     Args:
         y_true: Observed values with shape (num_samples,).
         y_pred: Predicted quantiles with shape (num_samples, num_quantiles).
-        quantiles: Quantile levels with shape (num_quantiles,), sorted ascending.
+        quantiles: Quantile levels with shape (num_quantiles,).
         threshold: Event threshold, in the units of ``y_true``.
         direction: "above" scores ``y >= threshold``, "below" scores ``y <= threshold``.
 
@@ -400,6 +409,23 @@ def brier_score(
     """
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
+    if y_true.ndim != 1 or y_pred.ndim != _PRED_NDIM or y_true.shape[0] != y_pred.shape[0]:
+        msg = (
+            f"Expected 1D y_true and 2D y_pred with matching sample counts, "
+            f"got shapes {y_true.shape} and {y_pred.shape}."
+        )
+        raise ValueError(msg)
+    if len(quantiles) == 0 or y_pred.shape[1] != len(quantiles):
+        msg = (
+            f"Expected 2D y_pred with non-empty matching quantiles, "
+            f"got shape {y_pred.shape} and {len(quantiles)} quantiles."
+        )
+        raise ValueError(msg)
+    if direction not in ("above", "below"):
+        msg = f"Invalid direction {direction!r}; expected 'above' or 'below'."
+        raise ValueError(msg)
+    if np.isnan(threshold):
+        return float("nan")
     valid = ~np.isnan(y_true) & ~np.isnan(y_pred).any(axis=1)
     if not valid.any():
         return float("nan")

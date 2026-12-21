@@ -304,3 +304,46 @@ def test_brier_score_leaves_out_samples_with_nan() -> None:
 
 def test_brier_score_is_nan_without_samples() -> None:
     assert np.isnan(brier_score(np.array([]), np.empty((0, 3)), [Q(0.1), Q(0.5), Q(0.9)], 1.0))
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        pytest.param([2, 1, 0], id="descending"),
+        pytest.param([1, 2, 0], id="shuffled"),
+    ],
+)
+def test_brier_score_is_invariant_to_quantile_order(order: list[int]) -> None:
+    sorted_quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    sorted_pred = np.array([[80.0, 100.0, 120.0], [80.0, 100.0, 120.0]])
+    y_true = np.array([130.0, 100.0])
+
+    reordered_quantiles = [sorted_quantiles[i] for i in order]
+    reordered_pred = sorted_pred[:, order]
+
+    for direction in ("above", "below"):
+        expected = brier_score(y_true, sorted_pred, sorted_quantiles, 110.0, direction=direction)
+        actual = brier_score(y_true, reordered_pred, reordered_quantiles, 110.0, direction=direction)
+        assert actual == pytest.approx(expected)
+
+
+def test_brier_score_rejects_invalid_inputs() -> None:
+    y_true = np.array([100.0])
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    with pytest.raises(ValueError, match="non-empty matching quantiles"):
+        brier_score(y_true, np.array([[80.0, 100.0]]), quantiles, 100.0)
+    with pytest.raises(ValueError, match="non-empty matching quantiles"):
+        brier_score(y_true, np.empty((1, 0)), [], 100.0)
+    with pytest.raises(ValueError, match="matching sample counts"):
+        brier_score(y_true, np.array([80.0, 100.0, 120.0]), quantiles, 100.0)
+    with pytest.raises(ValueError, match="matching sample counts"):
+        brier_score(np.array([100.0, 110.0]), np.array([[80.0, 100.0, 120.0]]), quantiles, 100.0)
+    with pytest.raises(ValueError, match="Invalid direction"):
+        brier_score(
+            y_true,
+            np.array([[80.0, 100.0, 120.0]]),
+            quantiles,
+            100.0,
+            direction="invalid",  # ty: ignore[invalid-argument-type]
+        )
+    assert np.isnan(brier_score(y_true, np.array([[80.0, 100.0, 120.0]]), quantiles, float("nan")))

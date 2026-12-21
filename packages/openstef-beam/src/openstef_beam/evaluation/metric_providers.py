@@ -273,11 +273,11 @@ class PeakBrierProvider(MetricProvider):
 
     limit_pos: float = Field(
         default=0.5,
-        description="Positive peak threshold. Values above it are a positive peak.",
+        description="Positive peak threshold. Values at or above it are a positive peak.",
     )
     limit_neg: float = Field(
         default=-0.5,
-        description="Negative peak threshold. Values below it are a negative peak.",
+        description="Negative peak threshold. Values at or below it are a negative peak.",
     )
 
     @override
@@ -1037,6 +1037,7 @@ __all__ = [
     "MetricDirection",
     "MetricProvider",
     "ObservedProbabilityProvider",
+    "PeakBrierProvider",
     "PeakMetricProvider",
     "R2Provider",
     "RCRPSProvider",
