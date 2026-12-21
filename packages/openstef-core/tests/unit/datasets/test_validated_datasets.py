@@ -214,6 +214,12 @@ def test_forecast_dataset__median_series_missing_raises(forecast_index: pd.Datet
         _ = ds.median_series
 
 
+def test_forecast_dataset__forecast_mean_series_missing_raises(forecast_dataset: ForecastDataset):
+    # Act / Assert
+    with pytest.raises(MissingColumnsError, match="forecast_mean"):
+        _ = forecast_dataset.forecast_mean_series
+
+
 def test_forecast_dataset__target_series_none_when_absent(forecast_dataset: ForecastDataset):
     """target_series is None when target column is not in the data."""
     # Act & Assert

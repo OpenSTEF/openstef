@@ -37,20 +37,17 @@ variant from the catalog instead of hand-writing repo ids and filenames:
 from openstef_foundation_models.models import Chronos2, CheckpointVariant
 from openstef_foundation_models.presets import ForecastingWorkflowConfig
 
-# Default: the base Chronos-2, dynamic shapes — runs on any provider.
+# Default: the base Chronos-2, dynamic shapes — any horizon up to the traced
+# maximum, on any provider.
 config = ForecastingWorkflowConfig()
 
-# The smaller model, static shapes — enables the CoreML provider on macOS.
+# Opt in to static shapes for CoreML on macOS. The window is frozen, so only the
+# frozen horizon and context are accepted; other values fail at construction.
 config = ForecastingWorkflowConfig(
     checkpoint=Chronos2.SMALL.checkpoint(CheckpointVariant.STATIC),
-)
-
-# Let the host decide: static on macOS, dynamic elsewhere.
-config = ForecastingWorkflowConfig(
-    checkpoint=Chronos2.BASE.checkpoint(CheckpointVariant.recommended()),
 )
 ```
 
 Available sizes are `Chronos2.BASE` (`chronos-2`) and `Chronos2.SMALL`
-(`chronos-2-small`); variants are `DYNAMIC` (portable) and `STATIC` (frozen shapes,
+(`chronos-2-small`); variants are `DYNAMIC` (the default) and `STATIC` (frozen shapes,
 the macOS/CoreML path in the default provider fallback chain).

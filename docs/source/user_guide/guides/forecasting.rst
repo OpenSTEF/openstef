@@ -113,8 +113,29 @@ The ``fit()`` method returns a :class:`~openstef_models.models.forecasting_model
 
 1. **Preprocessing**: New data passes through the same preprocessing pipeline used during training, ensuring feature consistency.
 2. **Forecaster.predict()**: The model generates raw predictions.
-3. **Postprocessing**: A separate :class:`~openstef_core.mixins.transform.TransformPipeline` applies quantile sorting (via :class:`~openstef_models.transforms.postprocessing.quantile_sorter.QuantileSorter`) and confidence interval construction (via :class:`~openstef_models.transforms.postprocessing.confidence_interval_applicator.ConfidenceIntervalApplicator`).
+3. **Postprocessing**: A separate :class:`~openstef_core.mixins.transform.TransformPipeline` applies quantile sorting (via :class:`~openstef_models.transforms.postprocessing.quantile_sorter.QuantileSorter`) and the configured standard deviation method (see below).
 4. **Callbacks**: The final :class:`~openstef_core.datasets.validated_datasets.ForecastDataset` is passed to callbacks for logging or downstream delivery.
+
+Choosing a Standard Deviation Method
+------------------------------------
+
+Both ``ForecastingWorkflowConfig`` and ``EnsembleForecastingWorkflowConfig``
+accept ``stdev_method="quantiles"`` (the default) or ``stdev_method="residuals"``.
+
+* **Quantiles**: ``QuantileMomentsAdder`` estimates ``forecast_mean`` and ``stdev``
+  from the sorted forecast quantiles at their actual probability levels.
+  Each row uses its available range; endpoints are not fixed to P05 and P95,
+  and missing tails are not extrapolated. At least two quantile columns are
+  required. A dataset containing only P50 raises ``ValueError``. Within a
+  multi-quantile dataset, rows with insufficient finite values or remaining
+  crossings receive NaN moments.
+* **Residuals**: ``ResidualsStandardDeviationAdder`` learns hour-specific
+  standard deviations from historical target-minus-P50 errors during fitting.
+  This supports P50-only forecasts if enough historical residuals are available.
+  It does not calculate ``forecast_mean``; P50 remains the median.
+
+For P50-only forecasts, set ``stdev_method="residuals"`` to use
+``ResidualsStandardDeviationAdder``.
 
 Model Reuse
 -----------

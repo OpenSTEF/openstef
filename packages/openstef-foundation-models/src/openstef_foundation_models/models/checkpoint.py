@@ -65,7 +65,14 @@ class CheckpointMetadata(BaseConfig):
     )
     horizon_patches: int = Field(
         gt=0,
-        description="Number of output patches the model emits (frozen horizon).",
+        description="Number of output patches the exported graph emits. On a static checkpoint this is the frozen "
+        "horizon; on a dynamic one it is the export horizon, not the maximum (see max_horizon_patches).",
+    )
+    max_horizon_patches: int | None = Field(
+        default=None,
+        gt=0,
+        description="Largest number of output patches a dynamic graph accepts at runtime, or None when the "
+        "horizon is fixed to horizon_patches.",
     )
     resolution_minutes: int = Field(
         gt=0,
@@ -99,6 +106,15 @@ class CheckpointMetadata(BaseConfig):
             ``output_patch_size * horizon_patches``.
         """
         return self.output_patch_size * self.horizon_patches
+
+    @property
+    def max_horizon_length(self) -> int:
+        """Largest number of forecast timesteps the model accepts.
+
+        Returns:
+            ``output_patch_size * max_horizon_patches``, falling back to ``horizon_length`` when unset.
+        """
+        return self.output_patch_size * (self.max_horizon_patches or self.horizon_patches)
 
 
 class ResolvedCheckpoint(BaseConfig):

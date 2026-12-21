@@ -86,15 +86,18 @@ logger = setup_notebook_logging(
 # `Selector` that picks the target and covariates, the forecaster, and a `QuantileSorter`).
 
 # %%
+from datetime import timedelta
+
 from openstef_core.types import LeadTime, Q
 from openstef_foundation_models.models import Chronos2
+from openstef_foundation_models.models.forecasting import Chronos2HyperParams
 from openstef_foundation_models.presets.forecasting_workflow import (
     ForecastingWorkflowConfig,
     create_forecasting_workflow,
 )
 from openstef_models.utils.feature_selection import Include
 
-CHRONOS2_SMALL_REVISION = "d7743f169215d59270490bfc096bc9454821e8ef"
+CHRONOS2_SMALL_REVISION = "a34c91b67e90bdf83b74c7632243ae4c6526042b"
 
 HORIZON = LeadTime.from_string("P7D")
 
@@ -113,6 +116,9 @@ workflow = create_forecasting_workflow(
             "wind_speed_80m",
             "temperature_2m",
         ),
+        # The checkpoint reads 60 days of history by default. A 14-day window is enough
+        # for this demo and costs less compute. It must be a whole number of 4-hour patches.
+        chronos2_hyperparams=Chronos2HyperParams(context_length=timedelta(days=14)),
     )
 )
 
@@ -154,7 +160,7 @@ print(f"Window:   {context_start:%Y-%m-%d} to {forecast_start + HORIZON.value:%Y
 # ## Forecast
 #
 # `workflow.predict` selects the target and covariates, runs the ONNX session once,
-# and post-processes the output: it slices the model's frozen horizon to the
+# and post-processes the output: it trims the model's output to the
 # requested 7 days and resamples Chronos-2's native quantile grid onto the
 # requested P30 / P50 / P70.
 
