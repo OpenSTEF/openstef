@@ -27,6 +27,7 @@ from openstef_core.types import Quantile
 
 _Q_05 = Quantile(0.05)
 _Q_95 = Quantile(0.95)
+_PRED_NDIM = 2
 
 type QuantileWeightingMethod = Literal["interval", "uniform"]
 
@@ -322,3 +323,117 @@ def mean_pinball_loss(
             ]
         )
     )
+
+
+def _quantile_cdf(
+    y_pred: npt.NDArray[np.floating],
+    quantiles: list[Quantile],
+    threshold: float,
+    *,
+    inclusive: bool,
+) -> npt.NDArray[np.floating]:
+    """Predictive CDF at ``threshold`` for each row of a quantile forecast.
+
+    The CDF is interpolated linearly between the predicted quantiles and
+    clamped to the outermost quantile levels outside the predicted range.
+    Repeated quantile values form a jump: ``inclusive=True`` gives the right
+    limit, P(Y <= threshold), and ``inclusive=False`` the left limit,
+    P(Y < threshold). Quantile levels and crossed predictions are sorted
+    ascending per row.
+    """
+    levels = np.sort(np.asarray(quantiles, dtype=float))
+    raw_values = np.asarray(y_pred, dtype=float)
+    if raw_values.ndim != _PRED_NDIM or levels.size == 0 or raw_values.shape[1] != levels.size:
+        msg = (
+            f"Expected 2D y_pred with non-empty matching quantiles, "
+            f"got shape {raw_values.shape} and {levels.size} quantiles."
+        )
+        raise ValueError(msg)
+    values = np.sort(raw_values, axis=1)
+    last = levels.size - 1
+
+    # Number of predicted quantiles on the low side of the threshold.
+    below = (values <= threshold) if inclusive else (values < threshold)
+    upper = below.sum(axis=1)
+    lower = np.clip(upper - 1, 0, last)
+    upper = np.clip(upper, 0, last)
+    rows = np.arange(values.shape[0])
+    v_low, v_high = values[rows, lower], values[rows, upper]
+    span = v_high - v_low
+    weight = np.divide(threshold - v_low, span, out=np.zeros_like(span), where=span > 0)
+    return levels[lower] + np.clip(weight, 0.0, 1.0) * (levels[upper] - levels[lower])
+
+
+def brier_score(
+    y_true: npt.NDArray[np.floating],
+    y_pred: npt.NDArray[np.floating],
+    quantiles: list[Quantile],
+    threshold: float,
+    *,
+    direction: Literal["above", "below"] = "above",
+) -> float:
+    """Calculate the Brier score of a quantile forecast for a threshold event.
+
+    The event is "the observation is at or above (or at or below)
+    ``threshold``", the peak definition of
+    :func:`~openstef_beam.metrics.confusion_matrix`. Its forecast probability
+    comes from the full quantile forecast, so the score does not depend on
+    picking one quantile, as precision and recall do. The Brier score is the
+    mean squared difference between this probability and the observed outcome
+    (0 or 1). It is a proper scoring rule.
+
+    The predictive CDF is interpolated linearly between the quantiles and
+    clamped to the outermost quantile levels beyond them. With quantiles 0.05
+    to 0.95, the event probability thus stays in [0.05, 0.95], which puts a
+    floor under the score of a rare event. Compare scores only between
+    forecasts with the same quantile levels.
+
+    Args:
+        y_true: Observed values with shape (num_samples,).
+        y_pred: Predicted quantiles with shape (num_samples, num_quantiles).
+        quantiles: Quantile levels with shape (num_quantiles,).
+        threshold: Event threshold, in the units of ``y_true``.
+        direction: "above" scores ``y >= threshold``, "below" scores ``y <= threshold``.
+
+    Returns:
+        The Brier score in [0, 1]. Lower is better; 0 is a perfect forecast.
+        Samples with a NaN observation or prediction are left out. NaN if no
+        sample is left.
+
+    Example:
+        >>> import numpy as np
+        >>> y_true = np.array([130.0, 90.0])
+        >>> y_pred = np.array([[100.0, 120.0, 140.0], [80.0, 100.0, 120.0]])
+        >>> round(brier_score(y_true, y_pred, [0.1, 0.5, 0.9], threshold=110.0), 3)
+        0.09
+    """
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    if y_true.ndim != 1 or y_pred.ndim != _PRED_NDIM or y_true.shape[0] != y_pred.shape[0]:
+        msg = (
+            f"Expected 1D y_true and 2D y_pred with matching sample counts, "
+            f"got shapes {y_true.shape} and {y_pred.shape}."
+        )
+        raise ValueError(msg)
+    if len(quantiles) == 0 or y_pred.shape[1] != len(quantiles):
+        msg = (
+            f"Expected 2D y_pred with non-empty matching quantiles, "
+            f"got shape {y_pred.shape} and {len(quantiles)} quantiles."
+        )
+        raise ValueError(msg)
+    if direction not in ("above", "below"):
+        msg = f"Invalid direction {direction!r}; expected 'above' or 'below'."
+        raise ValueError(msg)
+    if np.isnan(threshold):
+        return float("nan")
+    valid = ~np.isnan(y_true) & ~np.isnan(y_pred).any(axis=1)
+    if not valid.any():
+        return float("nan")
+    y_true, y_pred = y_true[valid], y_pred[valid]
+    if direction == "above":
+        probability = 1.0 - _quantile_cdf(y_pred, quantiles, threshold, inclusive=False)
+        observed = y_true >= threshold
+    else:
+        probability = _quantile_cdf(y_pred, quantiles, threshold, inclusive=True)
+        observed = y_true <= threshold
+    return float(np.mean((probability - observed) ** 2))
