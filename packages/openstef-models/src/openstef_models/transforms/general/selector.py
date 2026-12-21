@@ -15,7 +15,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import into_narwhals, to_native
+from openstef_core.datasets.dataframe import to_native
 from openstef_core.datasets.validated_datasets import ForecastInputDataset
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -75,7 +75,7 @@ class Selector(BaseConfig, TimeSeriesTransform):
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         features = self.selection.resolve(data.feature_names)
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         drop_columns = [column for column in data.feature_names if column not in features]
         transformed_data = to_native(frame.drop(drop_columns))
 

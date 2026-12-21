@@ -199,6 +199,31 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         data_parts = [part.filter_by_range(start, end) for part in self.data_parts]
         return self._copy_with_data(data_parts=data_parts, index=index)
 
+    def filter_by_range_and_available_before(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        available_before: datetime,
+    ) -> Self:
+        """Filter each versioned part by time window and availability."""
+        if start is None and end is None:
+            data_parts = [
+                part.filter_by_range_and_available_before(start, end, available_before) for part in self.data_parts
+            ]
+            return self._copy_with_data(data_parts=data_parts)
+
+        full_index = self._index
+        if full_index is None:
+            full_index = self.index.to_list()
+        start_idx = bisect_left(full_index, start) if start is not None else 0
+        end_idx = bisect_left(full_index, end) if end is not None else len(full_index)
+        index = full_index[start_idx:end_idx]
+
+        data_parts = [
+            part.filter_by_range_and_available_before(start, end, available_before) for part in self.data_parts
+        ]
+        return self._copy_with_data(data_parts=data_parts, index=index)
+
     @override
     def filter_by_available_before(self, available_before: datetime) -> Self:
         data_parts = [part.filter_by_available_before(available_before) for part in self.data_parts]
@@ -222,15 +247,30 @@ class VersionedTimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         if isinstance(like, nw.LazyFrame):
             index_data = index_data.lazy()
 
+        first_part_frame = _frame_like(selected_parts[0], like)
         timestamp_dtype = (
+            first_part_frame.collect_schema()["timestamp"]
+            if isinstance(first_part_frame, nw.LazyFrame)
+            else first_part_frame.get_column("timestamp").dtype
+        )
+        index_dtype = (
             index_data.collect_schema()["timestamp"]
             if isinstance(index_data, nw.LazyFrame)
             else index_data.get_column("timestamp").dtype
         )
+        if index_dtype != timestamp_dtype:
+            index_data = index_data.with_columns(nw.col("timestamp").cast(timestamp_dtype))
+
+        part_frames = [first_part_frame, *[_frame_like(part, like) for part in selected_parts[1:]]]
         combined_data = index_data
-        for selected_part in selected_parts:
-            part_frame = _frame_like(selected_part, like)
-            part_frame = part_frame.with_columns(nw.col("timestamp").cast(timestamp_dtype))
+        for part_frame in part_frames:
+            part_timestamp_dtype = (
+                part_frame.collect_schema()["timestamp"]
+                if isinstance(part_frame, nw.LazyFrame)
+                else part_frame.get_column("timestamp").dtype
+            )
+            if part_timestamp_dtype != timestamp_dtype:
+                part_frame = part_frame.with_columns(nw.col("timestamp").cast(timestamp_dtype))
             combined_data = combined_data.join(part_frame, on="timestamp", how="left")
         selected = TimeSeriesDataset(data=combined_data, sample_interval=self.sample_interval, is_sorted=True)
         return selected

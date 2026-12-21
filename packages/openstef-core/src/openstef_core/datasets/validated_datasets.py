@@ -146,7 +146,7 @@ class ForecastInputDataset(TimeSeriesDataset):
             check_frequency=check_frequency,
         )
         self._internal_columns.add(self.sample_weight_column)
-        columns = frame_columns(into_narwhals(self.data))
+        columns = frame_columns(self.data)
         self._feature_names = [col for col in columns if col not in self._internal_columns]
 
     @property
@@ -158,7 +158,7 @@ class ForecastInputDataset(TimeSeriesDataset):
         """
         if self._forecast_start is not None:
             return self._forecast_start
-        timestamp = collect_if_lazy(into_narwhals(self.data).select(nw.col(self.index_name).min()))
+        timestamp = collect_if_lazy(self.data.select(nw.col(self.index_name).min()))
         return cast(datetime, timestamp.get_column(self.index_name).to_list()[0])
 
     @property

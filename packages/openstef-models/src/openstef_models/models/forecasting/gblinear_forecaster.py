@@ -26,7 +26,6 @@ from openstef_core.datasets.dataframe import (
     collect_if_lazy,
     frame_columns,
     into_narwhals,
-    into_narwhals_timeseries,
     to_native,
 )
 from openstef_core.datasets.mixins import LeadTime
@@ -71,7 +70,7 @@ def _contains_missing_values(data: DataFrameType, columns: list[str]) -> bool:
 
 
 def _prediction_input(data: ForecastInputDataset) -> tuple[DataFrameType, pd.DatetimeIndex, datetime]:
-    frame, index_column = into_narwhals_timeseries(data.data)
+    frame, index_column = data.data, data.index_name
     feature_columns = [column for column in data.feature_names if column != data.target_column]
     forecast_start = data.forecast_start
     selected = collect_if_lazy(
@@ -266,7 +265,7 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         *,
         fit_target_scaler: bool = False,
     ) -> tuple[DataFrameType, np.ndarray, np.ndarray]:
-        frame = into_narwhals(data.data)
+        frame = data.data
         feature_columns = [column for column in data.feature_names if column != data.target_column]
         available_columns = frame_columns(frame)
         selected_columns = [*feature_columns, data.target_column]
@@ -300,11 +299,11 @@ class GBLinearForecaster(Forecaster, ExplainableForecaster, ContributionsMixin):
         # Data checks
         feature_columns = list(data.feature_names)
         all_columns = [*feature_columns]
-        if data.sample_weight_column in frame_columns(into_narwhals(data.data)):
+        if data.sample_weight_column in frame_columns(data.data):
             all_columns.append(data.sample_weight_column)
         if _contains_missing_values(data.data, all_columns):
             raise InputValidationError("There are nan values in the input data. Use imputation transform to fix them.")
-        row_count = collect_if_lazy(into_narwhals(data.data).select(nw.len().alias("row_count")))
+        row_count = collect_if_lazy(data.data.select(nw.len().alias("row_count")))
         if row_count.get_column("row_count").to_list()[0] == 0:
             raise InputValidationError("The input data is empty after dropping NaN values.")
 

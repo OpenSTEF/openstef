@@ -16,7 +16,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native_timeseries
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -99,7 +99,7 @@ class Flagger(BaseConfig, TimeSeriesTransform):
             raise NotFittedError(self.__class__.__name__)
 
         features = self.selection.resolve(data.feature_names)
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         expressions = []
         for feature in features:
             if feature not in self._feature_mins:

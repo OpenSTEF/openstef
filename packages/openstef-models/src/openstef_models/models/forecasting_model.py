@@ -31,8 +31,6 @@ from openstef_core.datasets import (
 from openstef_core.datasets.dataframe import (
     collect_if_lazy,
     frame_columns,
-    into_narwhals,
-    into_narwhals_timeseries,
     to_native_timeseries,
 )
 from openstef_core.datasets.timeseries_dataset import validate_horizons_present
@@ -276,7 +274,7 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         input_data = restore_target(dataset=input_data, original_dataset=data, target_column=self.target_column)
 
         first_timestamp = collect_if_lazy(
-            into_narwhals(input_data.data).select(
+            input_data.data.select(
                 nw.col(input_data.index_name).min().alias("first_timestamp")
             )
         ).get_column("first_timestamp").to_list()[0]
@@ -393,7 +391,7 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         return self._calculate_score(prediction=prediction)
 
     def _calculate_score(self, prediction: ForecastDataset) -> SubsetMetric:
-        if prediction.target_column not in frame_columns(into_narwhals(prediction.data)):
+        if prediction.target_column not in frame_columns(prediction.data):
             raise ValueError("Prediction dataset must contain target series for scoring.")
 
         prediction = _drop_missing_target(prediction, self.target_column)
@@ -548,7 +546,7 @@ class ForecastingModel(BaseForecastingModel):
         """
         validate_horizons_present(data, self.forecaster.horizons)
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         target_values = nw.col(self.target_column)
         valid_target = ~(target_values.is_null() | target_values.is_nan().fill_null(value=False))
         valid_target_count = collect_if_lazy(frame.filter(valid_target).select(nw.len().alias("valid_target_count")))
@@ -663,8 +661,8 @@ def restore_target[T: TimeSeriesDataset](
         except where the OutlierHandler introduced NaN.
     """
     original_target = original_dataset.select_features([target_column]).select_version()
-    frame, index_column = into_narwhals_timeseries(dataset.data)
-    source_frame, source_index_column = into_narwhals_timeseries(original_target.data)
+    frame, index_column = dataset.data, dataset.index_name
+    source_frame, source_index_column = original_target.data, original_target.index_name
     if isinstance(frame, nw.LazyFrame):
         timestamp_dtype = frame.collect_schema()[index_column]
     else:
@@ -711,7 +709,7 @@ def restore_target[T: TimeSeriesDataset](
 
 
 def _drop_missing_target[T: TimeSeriesDataset](dataset: T, target_column: str) -> T:
-    frame, index_column = into_narwhals_timeseries(dataset.data)
+    frame, index_column = dataset.data, dataset.index_name
     target = nw.col(target_column)
     valid_target = ~(target.is_null() | target.is_nan().fill_null(value=False))
     filtered_data = to_native_timeseries(dataset.data, frame.filter(valid_target), index_column)

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import narwhals as nw
@@ -12,7 +12,7 @@ import pytest
 
 from openstef_beam.evaluation.evaluation_pipeline import EvaluationConfig, EvaluationPipeline
 from openstef_beam.evaluation.models import EvaluationReport, EvaluationSubsetReport, SubsetMetric, Window
-from openstef_core.datasets import TimeSeriesDataset, VersionedTimeSeriesDataset
+from openstef_core.datasets import ForecastInputDataset, TimeSeriesDataset, VersionedTimeSeriesDataset
 from openstef_core.exceptions import MissingColumnsError
 from openstef_core.testing import create_timeseries_dataset
 from openstef_core.types import AvailableAt, LeadTime, Quantile
@@ -139,6 +139,62 @@ def test_run_returns_evaluation_report(
             for m in subset_report.metrics
             if m.window == "global"
         )
+
+
+def test_iterate_subsets_casts_prediction_index_to_ground_truth_precision(minimal_config: EvaluationConfig) -> None:
+    # Arrange
+    pl = pytest.importorskip("polars")
+    timestamps = [datetime(2020, 1, 1, tzinfo=UTC) + timedelta(hours=hour) for hour in range(4)]
+    ground_truth = VersionedTimeSeriesDataset.from_dataframe(
+        data=pl.DataFrame(
+            {
+                "timestamp": pl.Series("timestamp", timestamps, dtype=pl.Datetime("ns", "UTC")),
+                "target": [1, 2, 3, 4],
+                "available_at": pl.Series("available_at", timestamps, dtype=pl.Datetime("ns", "UTC")),
+            }
+        ),
+        sample_interval=timedelta(hours=1),
+    )
+    predictions = VersionedTimeSeriesDataset.from_dataframe(
+        data=pl.DataFrame(
+            {
+                "timestamp": pl.Series("timestamp", timestamps, dtype=pl.Datetime("us", "UTC")),
+                "quantile_P50": [1, 2, 3, 4],
+                "quantile_P90": [1, 2, 3, 4],
+                "available_at": pl.Series(
+                    "available_at",
+                    [timestamp - timedelta(hours=48) for timestamp in timestamps],
+                    dtype=pl.Datetime("us", "UTC"),
+                ),
+            }
+        ),
+        sample_interval=timedelta(hours=1),
+    )
+    ground_truth_data = ForecastInputDataset.from_timeseries(
+        dataset=ground_truth.select_version(),
+        target_column="target",
+    )
+    pipeline = EvaluationPipeline(
+        config=minimal_config,
+        window_metric_providers=[DummyMetricProvider()],
+        global_metric_providers=[DummyMetricProvider()],
+        quantiles=[Quantile(0.5), Quantile(0.9)],
+    )
+
+    # Act
+    subsets = list(
+        pipeline._iterate_subsets(
+            predictions=predictions,
+            ground_truth_data=ground_truth_data,
+            target_column="target",
+        )
+    )
+
+    # Assert
+    assert len(subsets) == 2
+    assert all(
+        subset.data.schema["timestamp"] == ground_truth_data.data.schema["timestamp"] for _, subset in subsets
+    )
 
 
 def test_ground_truth_with_nans_are_dropped(minimal_config: EvaluationConfig):

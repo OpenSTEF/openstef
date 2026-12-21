@@ -9,10 +9,11 @@ respecting data availability constraints and operational scheduling requirements
 Acts as the temporal coordinator between data availability and model operations.
 """
 
+from bisect import bisect_left
 from collections.abc import Iterator
 from datetime import datetime, time, timedelta
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from openstef_beam.backtesting.backtest_event import BacktestEvent, BacktestEventBatch
 from openstef_beam.backtesting.backtest_forecaster.mixins import BacktestForecasterConfig
@@ -32,7 +33,7 @@ class BacktestEventGenerator(BaseModel):
     start: datetime
     end: datetime
 
-    index: list[datetime] = Field(..., description="Timestamps for the prediction target series.")
+    index: list[datetime] = Field(..., description="Sorted timestamps for the prediction target series.")
     sample_interval: timedelta = Field(..., description="Interval between timestamps.")
 
     predict_interval: timedelta = Field(..., description="Interval between predictions.")
@@ -41,6 +42,12 @@ class BacktestEventGenerator(BaseModel):
         ..., description="Time alignment for predictions, ensuring they are aligned to this interval."
     )
     forecaster_config: BacktestForecasterConfig = Field(..., description="Model interface configuration.")
+
+    @field_validator("index")
+    @classmethod
+    def _sort_index(cls, index: list[datetime]) -> list[datetime]:
+        """Return timestamps in ascending order for binary-search coverage checks."""
+        return sorted(index)
 
     def iterate(self) -> Iterator[BacktestEvent]:
         """Creates an ordered iterator of train and predict events.
@@ -157,7 +164,7 @@ class BacktestEventGenerator(BaseModel):
             The ratio of available data points to expected data points.
         """
         num_window_samples = (end - start) / self.sample_interval
-        coverage = sum(start <= timestamp < end for timestamp in self.index)
+        coverage = bisect_left(self.index, end) - bisect_left(self.index, start)
         return coverage / num_window_samples
 
     @staticmethod

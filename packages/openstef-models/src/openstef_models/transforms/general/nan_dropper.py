@@ -17,7 +17,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
 
@@ -69,7 +69,7 @@ class NaNDropper(BaseConfig, TimeSeriesTransform):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         features = self.selection.resolve(data.feature_names)
-        frame = into_narwhals(data.data)
+        frame = data.data
         if isinstance(frame, nw.DataFrame) and frame.implementation is nw.Implementation.POLARS:
             native_frame = cast(pl.DataFrame, frame.to_native())
             original_row_count = native_frame.height

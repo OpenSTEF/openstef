@@ -11,7 +11,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, Field
 
 from openstef_core.datasets import ForecastDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns
 from openstef_core.mixins import Transform
 
 
@@ -122,7 +122,7 @@ class QuantileMomentsAdder(BaseModel, Transform[ForecastDataset, ForecastDataset
             )
         probabilities = np.asarray(quantiles, dtype=float)
         columns = [quantile.format() for quantile in quantiles]
-        frame = into_narwhals(data.data)
+        frame = data.data
         quantile_data = collect_if_lazy(frame.select(columns))
         quantile_values = np.asarray(
             [

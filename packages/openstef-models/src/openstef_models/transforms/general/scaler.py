@@ -17,7 +17,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -115,7 +115,7 @@ class Scaler(BaseConfig, TimeSeriesTransform):
                         ]
                     )
 
-        summary = collect_if_lazy(into_narwhals(data.data).select(expressions))
+        summary = collect_if_lazy(data.data.select(expressions))
         for index, feature in enumerate(features):
             center_value, scale_value = (
                 summary.get_column(f"__{name}_{index}").to_list()[0] for name in ("center", "scale")
@@ -134,7 +134,7 @@ class Scaler(BaseConfig, TimeSeriesTransform):
         if not features:
             return data
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         expressions = [
             ((nw.col(feature) - self._center[feature]) / self._scale[feature]).alias(feature) for feature in features
         ]

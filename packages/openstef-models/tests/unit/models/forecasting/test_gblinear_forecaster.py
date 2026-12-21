@@ -15,6 +15,7 @@ from openstef_core.types import LeadTime, Q
 from openstef_models.models.forecasting.gblinear_forecaster import (
     GBLinearForecaster,
     GBLinearHyperParams,
+    _contains_missing_values,
 )
 
 
@@ -27,6 +28,42 @@ def base_config() -> GBLinearForecaster:
         hyperparams=GBLinearHyperParams(),
         verbosity=0,  # Quiet for tests
     )
+
+
+@pytest.mark.parametrize(
+    ("backend", "missing_value"),
+    [
+        pytest.param("pandas", None, id="pandas-null"),
+        pytest.param("pandas", float("nan"), id="pandas-nan"),
+        pytest.param("polars", None, id="polars-null"),
+        pytest.param("polars", float("nan"), id="polars-nan"),
+    ],
+)
+def test_contains_missing_values_detects_null_and_nan(backend: str, missing_value: float | None) -> None:
+    # Arrange
+    values = {"feature": [1.0, missing_value, 3.0], "other": [4.0, 5.0, 6.0]}
+    frame = pd.DataFrame(values) if backend == "pandas" else pl.DataFrame(values)
+
+    # Act
+    has_missing = _contains_missing_values(frame, ["feature", "other"])
+
+    # Assert
+    assert has_missing
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"], ids=["pandas", "polars"])
+def test_contains_missing_values_returns_false_for_clean_or_empty_columns(backend: str) -> None:
+    # Arrange
+    values = {"feature": [1.0, 2.0, 3.0], "other": [4.0, 5.0, 6.0]}
+    frame = pd.DataFrame(values) if backend == "pandas" else pl.DataFrame(values)
+
+    # Act
+    has_missing = _contains_missing_values(frame, ["feature", "other"])
+    has_missing_without_columns = _contains_missing_values(frame, [])
+
+    # Assert
+    assert not has_missing
+    assert not has_missing_without_columns
 
 
 def test_gblinear_forecaster__random_state_reaches_xgboost() -> None:

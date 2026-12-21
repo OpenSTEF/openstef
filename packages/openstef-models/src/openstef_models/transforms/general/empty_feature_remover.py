@@ -17,7 +17,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -93,7 +93,7 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        frame = into_narwhals(data.data)
+        frame = data.data
         if np.isnan(self.missing_value):
             empty_expressions = {
                 feature: (nw.col(feature).is_null() | nw.col(feature).is_nan().fill_null(False)).all()
@@ -119,7 +119,7 @@ class EmptyFeatureRemover(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         result_data = to_native(frame.drop(sorted(self._remove_columns), strict=False))
         return data.copy_with(data=result_data, is_sorted=True)
 

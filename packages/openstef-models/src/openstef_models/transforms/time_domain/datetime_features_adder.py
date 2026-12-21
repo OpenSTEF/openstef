@@ -16,7 +16,7 @@ from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 MIN_WEEKEND_IDX: int = 5  # Saturday
@@ -67,7 +67,7 @@ class DatetimeFeaturesAdder(BaseConfig, TimeSeriesTransform):
 
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         timestamp = nw.col(index_column)
         weekday = timestamp.dt.weekday() - 1
         quarter = (timestamp.dt.month() - 1) // 3 + 1

@@ -19,7 +19,7 @@ from pydantic_extra_types.coordinate import Coordinate
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native_timeseries
 from openstef_core.exceptions import MissingExtraError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -60,7 +60,7 @@ class DaylightFeatureAdder(BaseConfig, TimeSeriesTransform):
         except ImportError as e:
             raise MissingExtraError("pvlib", package="openstef-models") from e
 
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         timestamps = collect_if_lazy(frame.select(nw.col(index_column))).get_column(index_column).to_list()
         index = pd.DatetimeIndex(timestamps, name=TimeSeriesDataset.index_name)
         day_of_year = index.day_of_year.to_numpy()

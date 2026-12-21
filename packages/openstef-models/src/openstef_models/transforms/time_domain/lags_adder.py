@@ -21,7 +21,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset, validate_horizons_present
-from openstef_core.datasets.dataframe import frame_columns, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import frame_columns, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_core.types import LeadTime
 from openstef_core.utils import timedelta_to_isoformat
@@ -151,7 +151,7 @@ class LagsAdder(BaseConfig, TimeSeriesTransform):
     @override
     def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
         validate_horizons_present(data, self.horizons)
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         existing_columns = set(frame_columns(frame))
         timestamp_dtype = frame.collect_schema()[index_column] if isinstance(frame, nw.LazyFrame) else frame.schema[index_column]
         has_horizon_column = data.horizon_column in existing_columns

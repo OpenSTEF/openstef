@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field, PrivateAttr
 from scipy import stats
 
 from openstef_core.datasets import ForecastDataset
-from openstef_core.datasets.dataframe import into_narwhals
 from openstef_core.exceptions import NotFittedError
 from openstef_core.mixins import Transform
 from openstef_core.types import LeadTime, Quantile
@@ -182,7 +181,7 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
         forecast: ForecastDataset, stdev_series: pd.Series, quantiles: list[Quantile]
     ) -> ForecastDataset:
         # quantile = median + z_score * std (normal distribution assumption)
-        frame = into_narwhals(forecast.data)
+        frame = forecast.data
         median_values = forecast.median_series.to_numpy()
         standard_deviation_values = stdev_series.to_numpy()
         quantile_series = [
@@ -208,7 +207,7 @@ class ResidualsStandardDeviationAdder(BaseModel, Transform[ForecastDataset, Fore
 
         # Add standard deviation column
         stdev_column = data.standard_deviation_column
-        frame = into_narwhals(data.data)
+        frame = data.data
         standard_deviation = nw.new_series(stdev_column, stdev_series.to_numpy(), backend=frame.implementation)
         data = data._copy_with_data(data=frame.with_columns(standard_deviation))  # noqa: SLF001 - invariant preserved
 

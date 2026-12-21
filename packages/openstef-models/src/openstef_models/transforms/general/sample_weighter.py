@@ -23,7 +23,7 @@ except ImportError as e:
     raise MissingExtraError("sklearn", package="openstef-models") from e
 
 from openstef_core.base_model import BaseConfig
-from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms.dataset_transforms import TimeSeriesTransform
@@ -136,7 +136,7 @@ class SampleWeighter(BaseConfig, TimeSeriesTransform):
             )
             return
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         target_column = nw.col(self.target_column)
         valid_target = ~(target_column.is_null() | target_column.is_nan().fill_null(False))
         target_values = collect_if_lazy(frame.filter(valid_target).select(self.target_column))
@@ -156,7 +156,7 @@ class SampleWeighter(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         target_column = nw.col(self.target_column)
         valid_target = ~(target_column.is_null() | target_column.is_nan().fill_null(False))
         target_values = collect_if_lazy(frame.select(self.target_column))

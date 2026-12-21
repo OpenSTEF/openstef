@@ -16,7 +16,6 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import into_narwhals, to_native
 from openstef_core.transforms import TimeSeriesTransform
 
 
@@ -119,7 +118,7 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
             )
             return data
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         if self.windspeed_hub_height_column not in data.feature_names:
             reference_speed = nw.col(self.windspeed_reference_column).cast(nw.Float64)
             hub_speed = self._calculate_wind_speed_at_hub_height(reference_speed)
@@ -128,7 +127,8 @@ class WindPowerFeatureAdder(BaseConfig, TimeSeriesTransform):
         wind_speed = nw.col(self.windspeed_hub_height_column).cast(nw.Float64)
         power = self._calculate_wind_power(wind_speed)
         frame = frame.with_columns(power.alias(self.feature_name))
-        return data.copy_with(data=to_native(frame), is_sorted=True)
+
+        return data.copy_with(data=frame, is_sorted=True)
 
     @override
     def features_added(self) -> list[str]:

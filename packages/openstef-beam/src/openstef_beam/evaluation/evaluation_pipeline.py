@@ -13,6 +13,7 @@ import logging
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
 
+import narwhals as nw
 from pydantic import Field
 
 from openstef_beam.evaluation.metric_providers import MetricProvider, ObservedProbabilityProvider
@@ -235,14 +236,18 @@ class EvaluationPipeline:
                     data=predictions_filtered.data.drop(target_column),
                     is_sorted=True,
                 )
+            index_name = ground_truth_data.index_name
+            predictions_data = predictions_filtered.data.with_columns(
+                nw.col(index_name).cast(ground_truth_data.data.schema[index_name])
+            )
 
             yield (
                 available_at,
                 ForecastDataset(
                     data=ground_truth_data.data.join(
-                        predictions_filtered.data,
+                        predictions_data,
                         how="inner",
-                        on=ground_truth_data.index_name,
+                        on=index_name,
                     ),
                     sample_interval=predictions.sample_interval,
                     target_column=target_column,
@@ -260,14 +265,18 @@ class EvaluationPipeline:
                     data=predictions_filtered.data.drop(target_column),
                     is_sorted=True,
                 )
+            index_name = ground_truth_data.index_name
+            predictions_data = predictions_filtered.data.with_columns(
+                nw.col(index_name).cast(ground_truth_data.data.schema[index_name])
+            )
 
             yield (
                 lead_time,
                 ForecastDataset(
                     data=ground_truth_data.data.join(
-                        predictions_filtered.data,
+                        predictions_data,
                         how="inner",
-                        on=ground_truth_data.index_name,
+                        on=index_name,
                     ),
                     sample_interval=predictions.sample_interval,
                     target_column=target_column,

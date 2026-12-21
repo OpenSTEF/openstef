@@ -18,7 +18,7 @@ from pydantic_extra_types.coordinate import Coordinate
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, into_narwhals_timeseries, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, hstack_columns, to_native
 from openstef_core.exceptions import MissingExtraError, TimeSeriesValidationError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -115,7 +115,7 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             )
             return data
 
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         materialized = to_native(collect_if_lazy(frame.select(index_column, self.radiation_column)))
         timestamp_column = materialized[index_column]
         if isinstance(timestamp_column, pd.Series):

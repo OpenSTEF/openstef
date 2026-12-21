@@ -28,8 +28,6 @@ from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_core.datasets.dataframe import (
     collect_if_lazy,
-    into_narwhals,
-    into_narwhals_timeseries,
     to_native_timeseries,
 )
 from openstef_core.exceptions import NotFittedError
@@ -254,7 +252,7 @@ class Imputer(BaseConfig, TimeSeriesTransform):
             self._is_fitted = True
             return
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         _check_for_empty_columns(frame, features, self.missing_value)
 
         if self.imputation_strategy == "iterative":
@@ -314,7 +312,7 @@ class Imputer(BaseConfig, TimeSeriesTransform):
                 self.initial_strategy,
             )
 
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         fill_future_features = self.fill_future_values.resolve(features)
         no_fill_future_features = set(features) - set(fill_future_features)
 

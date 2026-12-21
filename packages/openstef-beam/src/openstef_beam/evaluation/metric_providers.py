@@ -48,7 +48,7 @@ from openstef_beam.metrics import (
 from openstef_beam.metrics.metrics_helpers import SampleWeighter
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns, into_narwhals
+from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns
 from openstef_core.types import AvailableAt, Quantile
 from openstef_core.utils.invariants import not_none
 
@@ -111,7 +111,7 @@ class MetricProvider(BaseConfig):
             QuantileMetricsDict mapping quantile keys to computed metric values.
         """
         _ = full_ground_truth
-        frame = into_narwhals(subset.data)
+        frame = subset.data
         if subset.target_column not in frame_columns(frame):
             _ = not_none(subset.target_series)
         quantile_columns = [quantile.format() for quantile in subset.quantiles]
@@ -712,7 +712,7 @@ class RMAEPeakHoursProvider(MetricProvider):
         """
         _ = full_ground_truth
         quantile_columns = [quantile.format() for quantile in subset.quantiles]
-        frame = into_narwhals(subset.data)
+        frame = subset.data
         hour = nw.col(subset.index_name).dt.hour()
         evaluation_data = collect_if_lazy(
             frame.filter((hour >= self.start_peak_hours) & (hour < self.end_peak_hours)).select(

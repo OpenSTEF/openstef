@@ -263,6 +263,39 @@ def test_filter_by_available_before(versioned_dataset: VersionedTimeSeriesDatase
     np.testing.assert_array_equal(filtered.data_parts[1].data["feature_b"].to_list(), [1.0, 1.6, 2.0, 2.6, 3.2, 3.8])
 
 
+@pytest.mark.parametrize("backend", ["pandas", "polars", "polars_lazy"], ids=["pandas", "polars", "polars_lazy"])
+def test_filter_by_range_and_available_before_matches_chained_filters(
+    versioned_dataset: VersionedTimeSeriesDataset,
+    backend: str,
+):
+    # Arrange
+    dataset = versioned_dataset
+    if backend != "pandas":
+        parts = []
+        for part in versioned_dataset.data_parts:
+            data = pl.from_pandas(part.data.to_native())
+            if backend == "polars_lazy":
+                data = data.lazy()
+            parts.append(TimeSeriesDataset(data=data, sample_interval=part.sample_interval))
+        dataset = VersionedTimeSeriesDataset(parts)
+    start = pd.Timestamp("2023-01-01T10:00:00")
+    end = pd.Timestamp("2023-01-01T13:00:00")
+    available_before = pd.Timestamp("2023-01-01T12:30:00")
+    expected = dataset.filter_by_range(start, end).filter_by_available_before(available_before)
+
+    # Act
+    actual = dataset.filter_by_range_and_available_before(start, end, available_before)
+
+    # Assert
+    assert actual.index.to_list() == expected.index.to_list()
+    for actual_part, expected_part in zip(actual.data_parts, expected.data_parts, strict=True):
+        actual_frame = collect_if_lazy(actual_part.data)
+        expected_frame = collect_if_lazy(expected_part.data)
+        assert actual_frame.columns == expected_frame.columns
+        for column in actual_frame.columns:
+            assert actual_frame.get_column(column).to_list() == expected_frame.get_column(column).to_list()
+
+
 def test_filter_by_available_at(versioned_dataset: VersionedTimeSeriesDataset):
     """Filter dataset using relative availability definition."""
     # Arrange

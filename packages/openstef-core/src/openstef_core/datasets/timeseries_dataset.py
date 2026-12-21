@@ -379,6 +379,41 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         data_filtered = self.data.filter(condition)
         return self._copy_with_data(data=data_filtered)
 
+    def filter_by_range_and_available_before(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        available_before: datetime,
+    ) -> Self:
+        """Filter by time window and availability while copying the dataset once."""
+        if start is None and end is None:
+            return self.filter_by_available_before(available_before)
+        if self._version_column is None:
+            return self.filter_by_range(start, end)
+
+        if isinstance(self.data, nw.DataFrame):
+            data_window = _eager_range_slice(self.data, self.index_name, start, end)
+            if data_window is not None:
+                available_at = (
+                    nw.col(self.available_at_column)
+                    if self._version_column == self.available_at_column
+                    else nw.col(self.index_name) - nw.col(self.horizon_column)
+                )
+                return self._copy_with_data(data=data_window.filter(available_at <= available_before))
+
+        condition = nw.lit(value=True)
+        if start is not None:
+            condition = condition & (nw.col(self.index_name) >= start)
+        if end is not None:
+            condition = condition & (nw.col(self.index_name) < end)
+        available_at = (
+            nw.col(self.available_at_column)
+            if self._version_column == self.available_at_column
+            else nw.col(self.index_name) - nw.col(self.horizon_column)
+        )
+        condition = condition & (available_at <= available_before)
+        return self._copy_with_data(data=self.data.filter(condition))
+
     @override
     def filter_by_available_before(self, available_before: datetime) -> Self:
         if self._version_column is None:
@@ -575,7 +610,7 @@ class TimeSeriesDataset(TimeSeriesMixin, DatasetMixin):
         Returns:
             A new TimeSeriesDataset instance containing only the specified features.
         """
-        frame, index_column = into_narwhals_timeseries(self.data)
+        frame, index_column = self.data, self.index_name
         columns_to_select = [index_column, *feature_names]
         if self._version_column is not None:
             columns_to_select.append(self._version_column)

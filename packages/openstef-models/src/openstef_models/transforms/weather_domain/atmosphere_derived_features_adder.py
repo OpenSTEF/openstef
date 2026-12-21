@@ -16,7 +16,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import into_narwhals, to_native
+from openstef_core.datasets.dataframe import to_native
 from openstef_core.transforms import TimeSeriesTransform
 
 type AirRelatedFeatureName = Literal["saturation_vapour_pressure", "vapour_pressure", "dewpoint", "air_density"]
@@ -176,7 +176,7 @@ class AtmosphereDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             self.relative_humidity_column in data.feature_names,
         )
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         expressions: list[nw.Expr] = []
         temperature = nw.col(self.temperature_column).fill_null(float("nan")).cast(nw.Float64)
         pressure = nw.col(self.pressure_column).fill_null(float("nan")).cast(nw.Float64)

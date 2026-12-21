@@ -18,7 +18,7 @@ from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 NUM_DAYS_IN_YEAR = 365.25
@@ -88,7 +88,7 @@ class CyclicFeaturesAdder(BaseConfig, TimeSeriesTransform):
         if not self.included_features:
             return data
 
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         timestamp = nw.col(index_column)
         local_timestamp = timestamp.dt.replace_time_zone(None)
         phases = {

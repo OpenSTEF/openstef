@@ -18,7 +18,7 @@ from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns, into_narwhals, into_narwhals_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, frame_columns
 from openstef_core.exceptions import FlatlinerDetectedError, MissingColumnsError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -97,7 +97,7 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
         Returns:
             Boolean indicating whether or not there is a flatliner ongoing for the given data.
         """
-        frame, timestamp_column = into_narwhals_timeseries(data.data)
+        frame, timestamp_column = data.data, data.index_name
         load = nw.col(self.load_column)
         all_null = collect_if_lazy(frame.select(load.is_null().all().alias("all_null")))
         if all_null.get_column("all_null").to_list()[0]:
@@ -142,7 +142,7 @@ class FlatlineChecker(BaseConfig, TimeSeriesTransform):
             MissingColumnsError: If the input DataFrame does not contain a load column and check_on_transform is True.
             FlatlinerDetectedError: If a flatliner is detected and `error_on_flatliner` is set to True.
         """
-        if self.load_column not in frame_columns(into_narwhals(data.data)):
+        if self.load_column not in frame_columns(data.data):
             raise MissingColumnsError([self.load_column])
         is_flatliner_detected = self.detect_ongoing_flatliner(data=data)
 

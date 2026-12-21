@@ -62,9 +62,11 @@ class RestrictedHorizonVersionedTimeSeries:
         if available_before > self.horizon:
             raise ValueError("available_before cannot be after the horizon")
 
-        dataset = self.dataset.filter_by_range(start=start, end=end)
-        # Make sure to only include data available before the cutoff
-        return dataset.filter_by_available_before(available_before=available_before)
+        return self.dataset.filter_by_range_and_available_before(
+            start=start,
+            end=end,
+            available_before=available_before,
+        )
 
 
 __all__ = [

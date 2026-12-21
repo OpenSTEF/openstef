@@ -16,7 +16,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
 from openstef_models.utils.feature_selection import FeatureSelection
@@ -117,7 +117,7 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        frame = into_narwhals(data.data)
+        frame = data.data
         expressions: list[nw.Expr] = []
         for index, feature in enumerate(features):
             values = nw.col(feature).filter(~nw.col(feature).is_nan().fill_null(False))
@@ -175,7 +175,7 @@ class OutlierHandler(BaseConfig, TimeSeriesTransform):
 
         features = self.selection.resolve(data.feature_names)
         lower_bound, upper_bound = self._get_bounds(features)
-        frame = into_narwhals(data.data)
+        frame = data.data
         expressions: list[nw.Expr] = []
         outlier_expressions: dict[str, nw.Expr] = {}
 

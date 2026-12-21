@@ -24,7 +24,7 @@ from pydantic_extra_types.country import CountryAlpha2
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native_timeseries
 from openstef_core.transforms import TimeSeriesTransform
 
 _DEFAULT_RESERVED_DATETIME_FEATURES: frozenset[str] = frozenset({"sunday", "week_day", "weekend_day"})
@@ -80,7 +80,7 @@ class HolidayFeatureAdder(BaseConfig, TimeSeriesTransform):
         Returns:
             Transformed dataset with holiday features added.
         """
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         year_bounds = collect_if_lazy(
             frame.select(
                 nw.col(index_column).dt.year().min().alias("first_year"),

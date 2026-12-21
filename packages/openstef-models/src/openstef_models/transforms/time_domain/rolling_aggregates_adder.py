@@ -18,7 +18,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import FrameInputType, collect_if_lazy, hstack_columns, into_narwhals
+from openstef_core.datasets.dataframe import FrameInputType, collect_if_lazy, hstack_columns
 from openstef_core.datasets.validation import validate_required_columns
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
@@ -206,7 +206,7 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
         ]
 
     def _compute_and_apply_fallback(self, data: TimeSeriesDataset) -> FrameInputType:
-        frame = into_narwhals(data.data)
+        frame = data.data
         if isinstance(frame, nw.DataFrame) and frame.implementation is nw.Implementation.POLARS:
             return self._compute_polars_and_apply_fallback(data, frame)
 

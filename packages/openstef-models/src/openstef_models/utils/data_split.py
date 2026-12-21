@@ -23,7 +23,7 @@ from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native_timeseries
 from openstef_core.exceptions import InsufficientlyCompleteError
 
 
@@ -40,7 +40,7 @@ def split_by_dates[T: TimeSeriesDataset](
     Returns:
         Tuple of (train_dataset, test_dataset).
     """
-    frame, index_column = into_narwhals_timeseries(dataset.data)
+    frame, index_column = dataset.data, dataset.index_name
     timestamp = nw.col(index_column)
     date_key = (
         timestamp.dt.year().cast(nw.Int64) * 10_000
@@ -68,7 +68,7 @@ def split_by_date[T: TimeSeriesDataset](
     Returns:
         Tuple of (train_dataset, test_dataset).
     """
-    frame, index_column = into_narwhals_timeseries(dataset.data)
+    frame, index_column = dataset.data, dataset.index_name
     train_data = to_native_timeseries(dataset.data, frame.filter(nw.col(index_column) < split_date), index_column)
     test_data = to_native_timeseries(dataset.data, frame.filter(nw.col(index_column) >= split_date), index_column)
     return dataset._copy_with_data(train_data), dataset._copy_with_data(test_data)  # noqa: SLF001 - allow protected access, invariants are maintained
@@ -159,7 +159,7 @@ def stratified_train_test_split[T: TimeSeriesDataset](
     if not 0.0 <= test_fraction <= 1.0:
         raise ValueError("test_fraction must be between 0 and 1.")
 
-    frame, index_column = into_narwhals_timeseries(dataset.data)
+    frame, index_column = dataset.data, dataset.index_name
     if isinstance(frame, nw.LazyFrame):
         day_count = collect_if_lazy(
             frame.select(nw.col(index_column).drop_nulls().dt.date().n_unique().alias("n_unique_days"))
@@ -176,7 +176,7 @@ def stratified_train_test_split[T: TimeSeriesDataset](
 
     # Get extreme day groups
     target_dataset = dataset.select_features([target_column]).select_version()
-    target_frame, index_column = into_narwhals_timeseries(target_dataset.data)
+    target_frame, index_column = target_dataset.data, target_dataset.index_name
     target_data = target_frame.select(index_column, target_column)
     max_days, min_days, other_days = _get_extreme_days(target_data=target_data, fraction=stratification_fraction)
 

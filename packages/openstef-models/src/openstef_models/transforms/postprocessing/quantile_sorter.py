@@ -15,7 +15,7 @@ import narwhals as nw
 import numpy as np
 
 from openstef_core.datasets import ForecastDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals, to_native
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native
 from openstef_core.mixins import Transform
 
 
@@ -66,7 +66,7 @@ class QuantileSorter(Transform[ForecastDataset, ForecastDataset]):
         quantile_columns = [quantile.format() for quantile in sorted(data.quantiles)]
 
         # Sort the finite values without moving missing quantiles to other probability levels.
-        frame = into_narwhals(data.data)
+        frame = data.data
         quantile_data = collect_if_lazy(frame.select(quantile_columns))
         values = np.asarray(
             [

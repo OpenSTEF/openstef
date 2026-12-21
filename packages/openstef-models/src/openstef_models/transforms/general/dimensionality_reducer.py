@@ -16,7 +16,7 @@ from pydantic import Field, PrivateAttr
 from sklearn.decomposition import PCA, FactorAnalysis, FastICA, KernelPCA
 
 from openstef_core.base_model import BaseConfig
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals_timeseries, to_native_timeseries
+from openstef_core.datasets.dataframe import collect_if_lazy, to_native_timeseries
 from openstef_core.datasets.timeseries_dataset import TimeSeriesDataset
 from openstef_core.exceptions import NotFittedError
 from openstef_core.transforms import TimeSeriesTransform
@@ -96,7 +96,7 @@ class DimensionalityReducer(BaseConfig, TimeSeriesTransform):
     @override
     def fit(self, data: TimeSeriesDataset) -> None:
         features = self.selection.resolve(data.feature_names)
-        frame, _ = into_narwhals_timeseries(data.data)
+        frame = data.data
         self._dimensionality_reducer.fit(_to_float_matrix(frame.select(features)))
         self._is_fitted = True
 
@@ -106,7 +106,7 @@ class DimensionalityReducer(BaseConfig, TimeSeriesTransform):
         if not self._is_fitted:
             raise NotFittedError(self.__class__.__name__)
 
-        frame, index_column = into_narwhals_timeseries(data.data)
+        frame, index_column = data.data, data.index_name
         transformed_data = self._dimensionality_reducer.transform(_to_float_matrix(frame.select(features)))
         components = [
             nw.new_series(f"component_{index + 1}", transformed_data[:, index], backend=frame.implementation)

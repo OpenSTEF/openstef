@@ -15,7 +15,7 @@ from pydantic import Field
 
 from openstef_core.base_model import BaseConfig
 from openstef_core.datasets import TimeSeriesDataset
-from openstef_core.datasets.dataframe import collect_if_lazy, into_narwhals
+from openstef_core.datasets.dataframe import collect_if_lazy
 from openstef_core.exceptions import InsufficientlyCompleteError
 from openstef_core.transforms import TimeSeriesTransform
 
@@ -90,7 +90,7 @@ class CompletenessChecker(BaseConfig, TimeSeriesTransform):
         if not columns:
             return 0.0
 
-        frame = into_narwhals(data.data)
+        frame = data.data
         summary = collect_if_lazy(
             frame.select(
                 nw.len().alias("row_count"),
