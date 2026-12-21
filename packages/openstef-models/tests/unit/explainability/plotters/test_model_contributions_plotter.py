@@ -147,6 +147,6 @@ def test_figure_exports_as_standalone_html(
 
     fig.write_html(html_path, include_plotlyjs=True)
 
-    html = html_path.read_text()
+    html = html_path.read_text(encoding="utf-8")
     assert "plotly.js" in html
     assert "gblinear" in html
