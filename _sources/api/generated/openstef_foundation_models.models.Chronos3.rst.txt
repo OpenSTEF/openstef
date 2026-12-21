@@ -1,0 +1,13 @@
+.. SPDX-FileCopyrightText: 2025 Contributors to the OpenSTEF project <openstef@lfenergy.org>
+..
+.. SPDX-License-Identifier: MPL-2.0
+
+Chronos3
+========
+
+.. currentmodule:: openstef_foundation_models.models
+
+.. autoclass:: Chronos3
+   :show-inheritance:
+   :members:
+   :special-members: __init__

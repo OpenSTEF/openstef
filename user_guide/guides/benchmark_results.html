@@ -516,10 +516,11 @@ You can reproduce these exact numbers by running the benchmark notebooks under
 point per target). Lower is better.</p>
 <p><strong>Takeaways</strong></p>
 <ul class="simple">
-<li><p><strong>Chronos-2</strong>, a zero-shot foundation model that is not trained on this data, posts
-the lowest aggregate <code class="docutils literal notranslate"><span class="pre">rCRPS</span></code> and <code class="docutils literal notranslate"><span class="pre">rMAE</span></code> on this benchmark; its compact <code class="docutils literal notranslate"><span class="pre">small</span></code>
-variant is close behind. It is heavier at inference than the classical models — see
-the <a class="reference internal" href="../concepts/models.html#concept-models"><span class="std std-ref">Model Selection Guide</span></a> for the trade-offs.</p></li>
+<li><p><strong>Chronos-3</strong>, a zero-shot foundation model that is not trained on this data, posts
+the lowest aggregate <code class="docutils literal notranslate"><span class="pre">rCRPS</span></code> and <code class="docutils literal notranslate"><span class="pre">rMAE</span></code> on this benchmark. Every Chronos-3 size
+matches or beats both Chronos-2 sizes in every cell. <code class="docutils literal notranslate"><span class="pre">base</span></code> gains little over
+<code class="docutils literal notranslate"><span class="pre">small</span></code> and is worse on the peak-weighted solar score (0.078 vs 0.074). See the
+<a class="reference internal" href="../concepts/models.html#concept-models"><span class="std std-ref">Model Selection Guide</span></a> for the inference-cost trade-offs.</p></li>
 <li><p>Among the <strong>trained</strong> models, the <strong>ensemble</strong> is the strongest and most consistent
 across groups, with <strong>GBLinear</strong> a close, dependable second — especially where
 extrapolation beyond the training range matters (congestion).</p></li>
@@ -632,21 +633,53 @@ column is in bold.</p>
 <td><p>0.047</p></td>
 <td><p>0.080</p></td>
 </tr>
-<tr class="row-odd"><th class="stub"><p>Chronos-2 (small)</p></th>
-<td><p>0.054</p></td>
+<tr class="row-odd"><th class="stub"><p>Chronos-2 (small, 28M)</p></th>
+<td><p>0.053</p></td>
 <td><p>0.044</p></td>
-<td><p>0.052</p></td>
-<td><p>0.061</p></td>
+<td><p>0.051</p></td>
+<td><p>0.060</p></td>
 <td><p>0.046</p></td>
-<td><p>0.075</p></td>
+<td><p>0.074</p></td>
 </tr>
-<tr class="row-even"><th class="stub"><p>Chronos-2</p></th>
-<td><p><strong>0.051</strong></p></td>
-<td><p><strong>0.041</strong></p></td>
-<td><p><strong>0.049</strong></p></td>
-<td><p><strong>0.058</strong></p></td>
-<td><p><strong>0.043</strong></p></td>
-<td><p><strong>0.074</strong></p></td>
+<tr class="row-even"><th class="stub"><p>Chronos-2 (base, 120M)</p></th>
+<td><p>0.051</p></td>
+<td><p>0.041</p></td>
+<td><p>0.049</p></td>
+<td><p>0.058</p></td>
+<td><p>0.043</p></td>
+<td><p>0.072</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (tiny, 25M)</p></th>
+<td><p>0.050</p></td>
+<td><p>0.041</p></td>
+<td><p>0.049</p></td>
+<td><p>0.056</p></td>
+<td><p>0.042</p></td>
+<td><p>0.071</p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (mini, 46M)</p></th>
+<td><p>0.049</p></td>
+<td><p>0.040</p></td>
+<td><p>0.047</p></td>
+<td><p>0.055</p></td>
+<td><p>0.041</p></td>
+<td><p>0.069</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (small, 156M)</p></th>
+<td><p><strong>0.047</strong></p></td>
+<td><p>0.039</p></td>
+<td><p><strong>0.046</strong></p></td>
+<td><p><strong>0.053</strong></p></td>
+<td><p><strong>0.040</strong></p></td>
+<td><p>0.068</p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (base, 473M)</p></th>
+<td><p><strong>0.047</strong></p></td>
+<td><p><strong>0.038</strong></p></td>
+<td><p><strong>0.046</strong></p></td>
+<td><p><strong>0.053</strong></p></td>
+<td><p><strong>0.040</strong></p></td>
+<td><p><strong>0.067</strong></p></td>
 </tr>
 </tbody>
 </table>
@@ -694,24 +727,56 @@ column is in bold.</p>
 <td><p>0.049</p></td>
 <td><p>0.060</p></td>
 <td><p>0.075</p></td>
-<td><p><strong>0.078</strong></p></td>
-<td><p><strong>0.109</strong></p></td>
+<td><p>0.078</p></td>
+<td><p>0.109</p></td>
 </tr>
-<tr class="row-odd"><th class="stub"><p>Chronos-2 (small)</p></th>
+<tr class="row-odd"><th class="stub"><p>Chronos-2 (small, 28M)</p></th>
 <td><p>0.062</p></td>
-<td><p>0.045</p></td>
+<td><p>0.044</p></td>
 <td><p>0.053</p></td>
-<td><p>0.065</p></td>
+<td><p>0.064</p></td>
 <td><p>0.087</p></td>
 <td><p>0.110</p></td>
 </tr>
-<tr class="row-even"><th class="stub"><p>Chronos-2</p></th>
-<td><p><strong>0.059</strong></p></td>
-<td><p><strong>0.042</strong></p></td>
-<td><p><strong>0.050</strong></p></td>
-<td><p><strong>0.062</strong></p></td>
-<td><p>0.081</p></td>
-<td><p><strong>0.109</strong></p></td>
+<tr class="row-even"><th class="stub"><p>Chronos-2 (base, 120M)</p></th>
+<td><p>0.059</p></td>
+<td><p>0.042</p></td>
+<td><p>0.050</p></td>
+<td><p>0.062</p></td>
+<td><p>0.080</p></td>
+<td><p>0.109</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (tiny, 25M)</p></th>
+<td><p>0.057</p></td>
+<td><p>0.041</p></td>
+<td><p>0.049</p></td>
+<td><p>0.060</p></td>
+<td><p>0.076</p></td>
+<td><p>0.098</p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (mini, 46M)</p></th>
+<td><p>0.056</p></td>
+<td><p>0.040</p></td>
+<td><p>0.048</p></td>
+<td><p>0.059</p></td>
+<td><p>0.076</p></td>
+<td><p>0.098</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (small, 156M)</p></th>
+<td><p><strong>0.054</strong></p></td>
+<td><p><strong>0.039</strong></p></td>
+<td><p><strong>0.046</strong></p></td>
+<td><p><strong>0.057</strong></p></td>
+<td><p><strong>0.074</strong></p></td>
+<td><p><strong>0.095</strong></p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (base, 473M)</p></th>
+<td><p>0.055</p></td>
+<td><p><strong>0.039</strong></p></td>
+<td><p>0.047</p></td>
+<td><p><strong>0.057</strong></p></td>
+<td><p>0.078</p></td>
+<td><p>0.096</p></td>
 </tr>
 </tbody>
 </table>
@@ -762,21 +827,53 @@ column is in bold.</p>
 <td><p>0.067</p></td>
 <td><p>0.110</p></td>
 </tr>
-<tr class="row-odd"><th class="stub"><p>Chronos-2 (small)</p></th>
-<td><p>0.076</p></td>
+<tr class="row-odd"><th class="stub"><p>Chronos-2 (small, 28M)</p></th>
+<td><p>0.075</p></td>
 <td><p>0.062</p></td>
-<td><p>0.073</p></td>
-<td><p>0.086</p></td>
-<td><p>0.066</p></td>
-<td><p>0.105</p></td>
+<td><p>0.072</p></td>
+<td><p>0.084</p></td>
+<td><p>0.065</p></td>
+<td><p>0.104</p></td>
 </tr>
-<tr class="row-even"><th class="stub"><p>Chronos-2</p></th>
-<td><p><strong>0.072</strong></p></td>
-<td><p><strong>0.058</strong></p></td>
-<td><p><strong>0.069</strong></p></td>
-<td><p><strong>0.082</strong></p></td>
-<td><p><strong>0.062</strong></p></td>
-<td><p><strong>0.103</strong></p></td>
+<tr class="row-even"><th class="stub"><p>Chronos-2 (base, 120M)</p></th>
+<td><p>0.072</p></td>
+<td><p>0.058</p></td>
+<td><p>0.069</p></td>
+<td><p>0.081</p></td>
+<td><p>0.062</p></td>
+<td><p>0.101</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (tiny, 25M)</p></th>
+<td><p>0.070</p></td>
+<td><p>0.057</p></td>
+<td><p>0.068</p></td>
+<td><p>0.079</p></td>
+<td><p>0.060</p></td>
+<td><p>0.099</p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (mini, 46M)</p></th>
+<td><p>0.069</p></td>
+<td><p>0.056</p></td>
+<td><p>0.067</p></td>
+<td><p>0.077</p></td>
+<td><p>0.059</p></td>
+<td><p>0.097</p></td>
+</tr>
+<tr class="row-odd"><th class="stub"><p>Chronos-3 (small, 156M)</p></th>
+<td><p><strong>0.067</strong></p></td>
+<td><p>0.055</p></td>
+<td><p><strong>0.064</strong></p></td>
+<td><p><strong>0.075</strong></p></td>
+<td><p>0.058</p></td>
+<td><p>0.096</p></td>
+</tr>
+<tr class="row-even"><th class="stub"><p>Chronos-3 (base, 473M)</p></th>
+<td><p><strong>0.067</strong></p></td>
+<td><p><strong>0.054</strong></p></td>
+<td><p><strong>0.064</strong></p></td>
+<td><p><strong>0.075</strong></p></td>
+<td><p><strong>0.057</strong></p></td>
+<td><p><strong>0.094</strong></p></td>
 </tr>
 </tbody>
 </table>
@@ -799,9 +896,11 @@ transformers, solar parks, wind parks).</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">xgboost</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">XGBoostForecaster</span></code>),
 <code class="docutils literal notranslate"><span class="pre">gblinear</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">GBLinearForecaster</span></code>),
 <code class="docutils literal notranslate"><span class="pre">ensemble</span></code> (an openstef-meta learned-weight combination of LightGBM and
-GBLinear base models), and the <strong>zero-shot Chronos-2</strong> foundation model
-(<code class="docutils literal notranslate"><span class="pre">base</span></code> and <code class="docutils literal notranslate"><span class="pre">small</span></code>) run via ONNX with no training — see
-<a class="reference internal" href="../../tutorials/foundation_model_forecasting.html"><span class="doc">Foundation-Model Forecasting</span></a>.</p></td>
+GBLinear base models), and the <strong>zero-shot Chronos-2</strong> (<code class="docutils literal notranslate"><span class="pre">base</span></code> and <code class="docutils literal notranslate"><span class="pre">small</span></code>)
+and <strong>Chronos-3</strong> (<code class="docutils literal notranslate"><span class="pre">tiny</span></code>, <code class="docutils literal notranslate"><span class="pre">mini</span></code>, <code class="docutils literal notranslate"><span class="pre">small</span></code>, <code class="docutils literal notranslate"><span class="pre">base</span></code>) foundation models, run
+via ONNX with no training and without text steering — see
+<a class="reference internal" href="../../tutorials/foundation_model_forecasting.html"><span class="doc">Foundation-Model Forecasting</span></a>.
+The Chronos rows come from one zero-shot run; the baseline rows are unchanged.</p></td>
 </tr>
 <tr class="row-odd"><th class="stub"><p>Forecast moment</p></th>
 <td><p>Day-ahead, with all inputs restricted to what was available at <strong>D-1 06:00</strong>

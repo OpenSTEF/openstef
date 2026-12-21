@@ -1158,6 +1158,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.catalog.html">catalog</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.checkpoint.html">checkpoint</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1168,13 +1169,17 @@
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.forecasting.html">forecasting</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html">chronos2_forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html">chronos</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2Forecaster.html">Chronos2Forecaster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html">Chronos2HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3Forecaster.html">Chronos3Forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3HyperParams.html">Chronos3HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.ChronosHyperParams.html">ChronosHyperParams</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2 current active has-children"><a class="reference internal" href="openstef_foundation_models.presets.html">presets</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
@@ -1306,12 +1311,13 @@ columns to keep; <a class="reference internal" href="openstef_foundation_models.
 <a class="reference internal" href="openstef_models.workflows.CustomForecastingWorkflow.html#openstef_models.workflows.CustomForecastingWorkflow" title="openstef_models.workflows.custom_forecasting_workflow.CustomForecastingWorkflow"><code class="xref py py-class docutils literal notranslate"><span class="pre">CustomForecastingWorkflow</span></code></a>
 with feature-selection preprocessing and quantile-sorting postprocessing. Every
 selected non-target column is forwarded to the model as a known covariate.</p>
-<p>The checkpoint defaults to the published OpenSTEF Chronos-2 model on the
-HuggingFace Hub, so the minimal config is just:</p>
+<p>The checkpoint defaults to the published OpenSTEF model of the selected family on the
+HuggingFace Hub (Chronos-2 BASE or Chronos-3 TINY), so the minimal config is just:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">workflow</span> <span class="o">=</span> <span class="n">create_forecasting_workflow</span><span class="p">(</span><span class="n">ForecastingWorkflowConfig</span><span class="p">())</span>
 </pre></div>
 </div>
-<p>Pick a different size or variant through <a class="reference internal" href="openstef_foundation_models.models.Chronos2.html#openstef_foundation_models.models.Chronos2" title="openstef_foundation_models.models.catalog.Chronos2"><code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos2</span></code></a>,
+<p>Pick a different size or variant through <a class="reference internal" href="openstef_foundation_models.models.Chronos2.html#openstef_foundation_models.models.Chronos2" title="openstef_foundation_models.models.catalog.Chronos2"><code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos2</span></code></a>
+or <a class="reference internal" href="openstef_foundation_models.models.Chronos3.html#openstef_foundation_models.models.Chronos3" title="openstef_foundation_models.models.catalog.Chronos3"><code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos3</span></code></a>,
 or pass a <code class="xref py py-class docutils literal notranslate"><span class="pre">LocalCheckpoint</span></code>
 to run a file already on disk.</p>
 <section id="functions">
@@ -1332,7 +1338,7 @@ to run a file already on disk.</p>
 <tr class="row-odd"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">BackendConfig</span></code></p></td>
 <td><p>A backend configuration.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="openstef_foundation_models.presets.ForecastingWorkflowConfig.html#openstef_foundation_models.presets.ForecastingWorkflowConfig" title="openstef_foundation_models.presets.forecasting_workflow.ForecastingWorkflowConfig"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ForecastingWorkflowConfig</span></code></a>(*, model, ...)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="openstef_foundation_models.presets.ForecastingWorkflowConfig.html#openstef_foundation_models.presets.ForecastingWorkflowConfig" title="openstef_foundation_models.presets.forecasting_workflow.ForecastingWorkflowConfig"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ForecastingWorkflowConfig</span></code></a>(*, model, ] =, ...)</p></td>
 <td><p>Declarative configuration for a foundation-model forecasting workflow.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="openstef_foundation_models.presets.OnnxBackendConfig.html#openstef_foundation_models.presets.OnnxBackendConfig" title="openstef_foundation_models.presets.forecasting_workflow.OnnxBackendConfig"><code class="xref py py-obj docutils literal notranslate"><span class="pre">OnnxBackendConfig</span></code></a>(*[, kind, providers, ...])</p></td>

@@ -805,12 +805,13 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">with feature-selection preprocessing and quantile-sorting postprocessing. Every</span>
 <span class="sd">selected non-target column is forwarded to the model as a known covariate.</span>
 
-<span class="sd">The checkpoint defaults to the published OpenSTEF Chronos-2 model on the</span>
-<span class="sd">HuggingFace Hub, so the minimal config is just::</span>
+<span class="sd">The checkpoint defaults to the published OpenSTEF model of the selected family on the</span>
+<span class="sd">HuggingFace Hub (Chronos-2 BASE or Chronos-3 TINY), so the minimal config is just::</span>
 
 <span class="sd">    workflow = create_forecasting_workflow(ForecastingWorkflowConfig())</span>
 
-<span class="sd">Pick a different size or variant through :class:`~openstef_foundation_models.models.catalog.Chronos2`,</span>
+<span class="sd">Pick a different size or variant through :class:`~openstef_foundation_models.models.catalog.Chronos2`</span>
+<span class="sd">or :class:`~openstef_foundation_models.models.catalog.Chronos3`,</span>
 <span class="sd">or pass a :class:`~openstef_foundation_models.models.checkpoint.LocalCheckpoint`</span>
 <span class="sd">to run a file already on disk.</span>
 <span class="sd">&quot;&quot;&quot;</span>
@@ -825,11 +826,13 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.inference.backend</span><span class="w"> </span><span class="kn">import</span> <span class="n">InferenceBackend</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.inference.provider_selection</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultProviderPolicy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.inference.providers</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExecutionProvider</span><span class="p">,</span> <span class="n">SessionOptionsConfig</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.catalog</span><span class="w"> </span><span class="kn">import</span> <span class="n">Chronos2</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.catalog</span><span class="w"> </span><span class="kn">import</span> <span class="n">Chronos2</span><span class="p">,</span> <span class="n">Chronos3</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.checkpoint</span><span class="w"> </span><span class="kn">import</span> <span class="n">CheckpointRef</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.forecasting.chronos2_forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">openstef_foundation_models.models.forecasting.chronos</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">Chronos2Forecaster</span><span class="p">,</span>
     <span class="n">Chronos2HyperParams</span><span class="p">,</span>
+    <span class="n">Chronos3Forecaster</span><span class="p">,</span>
+    <span class="n">Chronos3HyperParams</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.mixins</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelIdentifier</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">openstef_models.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForecastingModel</span>
@@ -914,12 +917,13 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    providers, session options) live on the nested :attr:`backend` config.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">model</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;chronos2&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">&quot;chronos2&quot;</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Foundation model family to use.&quot;</span><span class="p">)</span>
-    <span class="n">checkpoint</span><span class="p">:</span> <span class="n">CheckpointRef</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
-        <span class="n">default</span><span class="o">=</span><span class="n">Chronos2</span><span class="o">.</span><span class="n">BASE</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">(),</span>
-        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Checkpoint (weights + metadata) to load and run. Defaults to the published OpenSTEF &quot;</span>
-        <span class="s2">&quot;Chronos-2 dynamic ONNX checkpoint on the HuggingFace Hub. Pick a size and variant with &quot;</span>
-        <span class="s2">&quot;`Chronos2.&lt;SIZE&gt;.checkpoint(...)`, or pass a LocalCheckpoint to run a file already on disk.&quot;</span><span class="p">,</span>
+    <span class="n">model</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;chronos2&quot;</span><span class="p">,</span> <span class="s2">&quot;chronos3&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">&quot;chronos2&quot;</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Foundation model family to use.&quot;</span><span class="p">)</span>
+    <span class="n">checkpoint</span><span class="p">:</span> <span class="n">CheckpointRef</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Checkpoint (weights + metadata) to load and run. When unset, the family&#39;s default published &quot;</span>
+        <span class="s2">&quot;dynamic ONNX checkpoint on the HuggingFace Hub is used: Chronos-2 BASE for `chronos2`, Chronos-3 TINY for &quot;</span>
+        <span class="s2">&quot;`chronos3`. Pick a size and variant with `Chronos2.&lt;SIZE&gt;.checkpoint(...)` or &quot;</span>
+        <span class="s2">&quot;`Chronos3.&lt;SIZE&gt;.checkpoint(...)`, or pass a LocalCheckpoint to run a file already on disk.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">quantiles</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Quantile</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
@@ -949,13 +953,34 @@ window.runMermaid = runMermaid;</script>
         <span class="n">default_factory</span><span class="o">=</span><span class="n">Chronos2HyperParams</span><span class="p">,</span>
         <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Hyperparameters for the Chronos-2 forecaster.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
+    <span class="n">chronos3_hyperparams</span><span class="p">:</span> <span class="n">Chronos3HyperParams</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default_factory</span><span class="o">=</span><span class="n">Chronos3HyperParams</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Hyperparameters for the Chronos-3 forecaster.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="n">model_id</span><span class="p">:</span> <span class="n">ModelIdentifier</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">&quot;chronos2&quot;</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Unique identifier for the workflow model.&quot;</span><span class="p">)</span>
     <span class="n">run_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Optional name for this workflow run.&quot;</span><span class="p">)</span>
     <span class="n">experiment_tags</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default_factory</span><span class="o">=</span><span class="nb">dict</span><span class="p">,</span>
         <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Optional metadata tags for experiment tracking.&quot;</span><span class="p">,</span>
-    <span class="p">)</span></div>
+    <span class="p">)</span>
+
+<div class="viewcode-block" id="ForecastingWorkflowConfig.default_checkpoint">
+<a class="viewcode-back" href="../../../api/generated/openstef_foundation_models.presets.forecasting_workflow.ForecastingWorkflowConfig.html#openstef_foundation_models.presets.ForecastingWorkflowConfig.default_checkpoint">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">default_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CheckpointRef</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the published default checkpoint for the selected model family.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The family&#39;s default Hub checkpoint: Chronos-2 BASE or Chronos-3 TINY, both dynamic.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">match</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">:</span>
+            <span class="k">case</span> <span class="s2">&quot;chronos2&quot;</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">Chronos2</span><span class="o">.</span><span class="n">BASE</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">()</span>
+            <span class="k">case</span> <span class="s2">&quot;chronos3&quot;</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">Chronos3</span><span class="o">.</span><span class="n">TINY</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">()</span>
+            <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
+                <span class="n">assert_never</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span></div>
+</div>
 
 
 
@@ -977,14 +1002,22 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Returns:</span>
 <span class="sd">        A ready-to-use workflow composing the configured backend.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">checkpoint</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">checkpoint</span> <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">checkpoint</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">config</span><span class="o">.</span><span class="n">default_checkpoint</span><span class="p">()</span>
+    <span class="n">model_backend</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">build</span><span class="p">(</span><span class="n">checkpoint</span><span class="p">)</span>
     <span class="k">match</span> <span class="n">config</span><span class="o">.</span><span class="n">model</span><span class="p">:</span>
         <span class="k">case</span> <span class="s2">&quot;chronos2&quot;</span><span class="p">:</span>
-            <span class="n">model_backend</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">backend</span><span class="o">.</span><span class="n">build</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">)</span>
             <span class="n">forecaster</span> <span class="o">=</span> <span class="n">Chronos2Forecaster</span><span class="p">(</span>
                 <span class="n">backend</span><span class="o">=</span><span class="n">model_backend</span><span class="p">,</span>
                 <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
                 <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
                 <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">chronos2_hyperparams</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">case</span> <span class="s2">&quot;chronos3&quot;</span><span class="p">:</span>
+            <span class="n">forecaster</span> <span class="o">=</span> <span class="n">Chronos3Forecaster</span><span class="p">(</span>
+                <span class="n">backend</span><span class="o">=</span><span class="n">model_backend</span><span class="p">,</span>
+                <span class="n">quantiles</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">quantiles</span><span class="p">,</span>
+                <span class="n">horizons</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">horizons</span><span class="p">,</span>
+                <span class="n">hyperparams</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">chronos3_hyperparams</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
             <span class="n">assert_never</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>

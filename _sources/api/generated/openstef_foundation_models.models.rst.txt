@@ -48,6 +48,7 @@ Classes
 
    CheckpointVariant
    Chronos2
+   Chronos3
 
 
 

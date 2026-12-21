@@ -426,6 +426,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_xgboost_gblinear_benchmark.html">XGBoost &amp; GBLinear</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_ensemble_benchmark.html">Ensemble Models</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_chronos2_benchmark.html">Chronos-2 (zero-shot)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_chronos3_benchmark.html">Chronos-3 (zero-shot)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/compare_benchmark_runs.html">Compare Results</a></li>
 </ul>
 </details></li>
@@ -618,8 +619,8 @@ level.</p>
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Calibration before isotonic correction:
 quantile  expected  observed     error
      P10       0.1  0.025298 -0.074702
-     P50       0.5  0.099702 -0.400298
-     P90       0.9  0.309524 -0.590476
+     P50       0.5  0.101190 -0.398810
+     P90       0.9  0.306548 -0.593452
 </pre></div>
 </div>
 </div>
@@ -726,9 +727,9 @@ the effect of the asymmetric corrections.</p>
 </div>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>quantile  expected  observed (before)  observed (isotonic)  observed (conformalized)  error (before)  error (isotonic)  error (conformalized)
-     P10       0.1           0.025298             0.083333                  0.102679       -0.074702         -0.016667               0.002679
-     P50       0.5           0.099702             0.418155                  0.099702       -0.400298         -0.081845              -0.400298
-     P90       0.9           0.309524             0.922619                  0.901786       -0.590476          0.022619               0.001786
+     P10       0.1           0.025298             0.081845                  0.104167       -0.074702         -0.018155               0.004167
+     P50       0.5           0.101190             0.410714                  0.099702       -0.398810         -0.089286              -0.400298
+     P90       0.9           0.306548             0.922619                  0.901786       -0.593452          0.022619               0.001786
 </pre></div>
 </div>
 </div>
@@ -800,7 +801,7 @@ the effect of the asymmetric corrections.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/3e4b4a16a81c9b8a09e4fd7e212a837cffebd562a355de74dca766e947640f93.png" src="../_images/3e4b4a16a81c9b8a09e4fd7e212a837cffebd562a355de74dca766e947640f93.png" />
+<img alt="../_images/1295c68267faab641aa2dfe80008b6746dc5d782fa20b9a54f76e30e80a6d87e.png" src="../_images/1295c68267faab641aa2dfe80008b6746dc5d782fa20b9a54f76e30e80a6d87e.png" />
 </div>
 </div>
 <p>Points closer to the diagonal indicate better calibration. Isotonic regression

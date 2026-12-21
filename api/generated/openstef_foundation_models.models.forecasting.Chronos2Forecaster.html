@@ -62,7 +62,7 @@
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
     <link rel="next" title="Chronos2HyperParams" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html" />
-    <link rel="prev" title="Chronos2HyperParams" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.Chronos2HyperParams.html" />
+    <link rel="prev" title="ChronosHyperParams" href="openstef_foundation_models.models.forecasting.chronos.ChronosHyperParams.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
@@ -1158,6 +1158,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.catalog.html">catalog</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.checkpoint.html">checkpoint</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1168,13 +1169,17 @@
 </ul>
 </details></li>
 <li class="toctree-l3 current active has-children"><a class="reference internal" href="openstef_foundation_models.models.forecasting.html">forecasting</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
-<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html">chronos2_forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html">chronos</a></li>
 <li class="toctree-l4 current active"><a aria-current="page" class="current reference internal" href="#">Chronos2Forecaster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html">Chronos2HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3Forecaster.html">Chronos3Forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3HyperParams.html">Chronos3HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.ChronosHyperParams.html">ChronosHyperParams</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="openstef_foundation_models.presets.html">presets</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1304,7 +1309,7 @@
 <h1>Chronos2Forecaster<a class="headerlink" href="#chronos2forecaster" title="Link to this heading">#</a></h1>
 <dl class="py class">
 <dt class="sig sig-object py">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">openstef_foundation_models.models.forecasting.</span></span><span class="sig-name descname"><span class="pre">Chronos2Forecaster</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">*,</span> <span class="pre">quantiles:</span> <span class="pre">list[~openstef_core.types.Quantile]</span> <span class="pre">=</span> <span class="pre">[0.5],</span> <span class="pre">horizons:</span> <span class="pre">list[~openstef_core.types.LeadTime],</span> <span class="pre">supports_batching:</span> <span class="pre">bool</span> <span class="pre">=</span> <span class="pre">True,</span> <span class="pre">backend:</span> <span class="pre">~openstef_foundation_models.inference.backend.InferenceBackend,</span> <span class="pre">hyperparams:</span> <span class="pre">~openstef_foundation_models.models.forecasting.chronos2_forecaster.Chronos2HyperParams</span> <span class="pre">=</span> <span class="pre">&lt;factory&gt;</span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos2_forecaster.html#Chronos2Forecaster"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">openstef_foundation_models.models.forecasting.</span></span><span class="sig-name descname"><span class="pre">Chronos2Forecaster</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">*,</span> <span class="pre">quantiles:</span> <span class="pre">list[~openstef_core.types.Quantile]</span> <span class="pre">=</span> <span class="pre">[0.5],</span> <span class="pre">horizons:</span> <span class="pre">list[~openstef_core.types.LeadTime],</span> <span class="pre">supports_batching:</span> <span class="pre">bool</span> <span class="pre">=</span> <span class="pre">True,</span> <span class="pre">backend:</span> <span class="pre">~openstef_foundation_models.inference.backend.InferenceBackend,</span> <span class="pre">hyperparams:</span> <span class="pre">~openstef_foundation_models.models.forecasting.chronos.chronos2.Chronos2HyperParams</span> <span class="pre">=</span> <span class="pre">&lt;factory&gt;</span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Forecaster</span></code></p>
 <p>Zero-shot probabilistic forecaster backed by a Chronos-2 checkpoint.</p>
 <p>The forecaster composes an <code class="xref py py-class docutils literal notranslate"><span class="pre">InferenceBackend</span></code> (built once and reused
@@ -1344,6 +1349,41 @@ batch-of-one wrapper.</p>
 <span class="sig-name descname"><span class="pre">supports_batching</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span></dt>
 <dd></dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">model_post_init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">_context</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.model_post_init"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<dd><p>Override this method to perform additional initialization after <cite>__init__</cite> and <cite>model_construct</cite>.
+This is useful if you want to do some validation that requires the entire model to be initialized.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>_context</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></span>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><span class="highlight sphinx_autodoc_typehints-value"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="kc"><span class="pre">None</span></span></code></a></span></span></p>
+</dd>
+<dt class="field-odd">Overrides<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="xref py py-meth docutils literal notranslate"><span class="pre">BaseModel.model_post_init</span></code></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">check_checkpoint_compatibility</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Self" title="(in Python v3.15)"><span class="pre">Self</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.check_checkpoint_compatibility"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<dd><p>Reject context overrides and lead times that the checkpoint cannot serve.</p>
+<p>Static-shape checkpoints freeze both windows, so the context must match the checkpoint and every lead
+time must be shorter than the frozen horizon. Dynamic checkpoints derive the horizon from the lead times
+and reject any lead time whose horizon exceeds the checkpoint maximum.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the checkpoint is not a Chronos-2 checkpoint, or fails the window checks.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Self" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Self</span></code></a></span></p>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="py property">
 <dt class="sig sig-object py">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">context_steps</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></dt>
@@ -1354,9 +1394,6 @@ batch-of-one wrapper.</p>
 <dt class="sig sig-object py">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">horizon_steps</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></dt>
 <dd><p>Forecast window in samples at the checkpoint resolution.</p>
-<p>Static checkpoints always emit their frozen horizon. Dynamic checkpoints emit the smallest whole
-number of output patches that is strictly longer than the lead time, so the lead time stays strictly
-inside the window (the forecast range is inclusive of the lead time).</p>
 </dd></dl>
 
 <dl class="py property">
@@ -1386,7 +1423,7 @@ while each subclass keeps full type safety on its own field.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py">
-<span class="sig-name descname"><span class="pre">fit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">data_val</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos2_forecaster.html#Chronos2Forecaster.fit"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<span class="sig-name descname"><span class="pre">fit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">data_val</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.fit"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
 <dd><p>Fit the forecaster.</p>
 <p>Chronos-2 is pretrained and zero-shot, so there is nothing to fit. The
 method exists only to satisfy the forecaster contract.</p>
@@ -1408,7 +1445,7 @@ method exists only to satisfy the forecaster contract.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py">
-<span class="sig-name descname"><span class="pre">predict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><span class="pre">ForecastDataset</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos2_forecaster.html#Chronos2Forecaster.predict"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<span class="sig-name descname"><span class="pre">predict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><span class="pre">ForecastDataset</span></a></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.predict"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
 <dd><p>Forecast a single series.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -1428,7 +1465,7 @@ method exists only to satisfy the forecaster contract.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py">
-<span class="sig-name descname"><span class="pre">predict_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">BatchResult</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><span class="pre">ForecastDataset</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos2_forecaster.html#Chronos2Forecaster.predict_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<span class="sig-name descname"><span class="pre">predict_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">BatchResult</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><span class="pre">ForecastDataset</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.predict_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
 <dd><p>Forecast a batch of series in a single backend call.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -1443,6 +1480,51 @@ history and forecast start.</p>
 </dd>
 <dt class="field-even">Overrides<span class="colon">:</span></dt>
 <dd class="field-even"><p><code class="xref py py-meth docutils literal notranslate"><span class="pre">BatchPredictor.predict_batch</span></code></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">forecast</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><span class="pre">ForecastDataset</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.forecast"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<dd><p>Run the backend once over <em>batch</em> and post-process each forecast.</p>
+<p>Each series contributes a target row plus one row per covariate, all
+sharing a <code class="docutils literal notranslate"><span class="pre">group_id</span></code>. After inference, each series’ target row is
+sliced back out of the batched output.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>batch</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">list</span></code></a>[<a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><code class="xref py py-class docutils literal notranslate"><span class="pre">ForecastInputDataset</span></code></a>]</span>) – Input datasets to forecast.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">list</span></code></a>[<a class="reference internal" href="openstef_core.datasets.ForecastDataset.html#openstef_core.datasets.ForecastDataset" title="openstef_core.datasets.validated_datasets.ForecastDataset"><code class="xref py py-class docutils literal notranslate"><span class="pre">ForecastDataset</span></code></a>]</span></p>
+</dd>
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>One forecast dataset per input, in the same order.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">build_inputs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><span class="pre">ForecastInputDataset</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><span class="pre">dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><span class="pre">ndarray</span></a><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos2.html#Chronos2Forecaster.build_inputs"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<dd><p>Assemble the batched model input tensors for a batch of series.</p>
+<p>Each series becomes a matrix of <code class="docutils literal notranslate"><span class="pre">target</span> <span class="pre">+</span> <span class="pre">covariate</span></code> rows over one
+<code class="docutils literal notranslate"><span class="pre">context</span> <span class="pre">+</span> <span class="pre">horizon</span></code> grid; the matrices are concatenated along the row
+(batch) axis and split once into the context and future blocks. Rows of a
+series share a <code class="docutils literal notranslate"><span class="pre">group_id</span></code> so Chronos-2 attends across the group. The
+target row’s future is exactly what the model predicts, so it is blanked
+out.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>batch</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">list</span></code></a>[<a class="reference internal" href="openstef_core.datasets.ForecastInputDataset.html#openstef_core.datasets.ForecastInputDataset" title="openstef_core.datasets.validated_datasets.ForecastInputDataset"><code class="xref py py-class docutils literal notranslate"><span class="pre">ForecastInputDataset</span></code></a>]</span>) – Input datasets to forecast.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">tuple</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><code class="xref py py-class docutils literal notranslate"><span class="pre">ndarray</span></code></a>], <a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">list</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a>]]</span></p>
+</dd>
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>A tuple of the input mapping (<code class="docutils literal notranslate"><span class="pre">context</span></code>, <code class="docutils literal notranslate"><span class="pre">attention_mask</span></code>,
+<code class="docutils literal notranslate"><span class="pre">group_ids</span></code>, <code class="docutils literal notranslate"><span class="pre">future_covariates</span></code>, <code class="docutils literal notranslate"><span class="pre">future_covariates_mask</span></code>)
+and the output-row index of each series’ target row.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1468,12 +1550,12 @@ history and forecast start.</p>
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="openstef_foundation_models.models.forecasting.chronos2_forecaster.Chronos2HyperParams.html"
+       href="openstef_foundation_models.models.forecasting.chronos.ChronosHyperParams.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">Chronos2HyperParams</p>
+        <p class="prev-next-title">ChronosHyperParams</p>
       </div>
     </a>
     <a class="right-next"

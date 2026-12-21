@@ -893,6 +893,12 @@ window.runMermaid = runMermaid;</script>
         <span class="s2">&quot;the covariate count while leaving the batch dynamic. Consumed only by the forecaster, which &quot;</span>
         <span class="s2">&quot;pads/validates a series&#39; covariate columns to it.&quot;</span><span class="p">,</span>
     <span class="p">)</span>
+    <span class="n">text_embed_dim</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="s2">&quot;Width of each text-embedding slot the graph accepts, or None if the graph has no text inputs. &quot;</span>
+        <span class="s2">&quot;The forecaster sends empty masked slots of this width.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">horizon_length</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>

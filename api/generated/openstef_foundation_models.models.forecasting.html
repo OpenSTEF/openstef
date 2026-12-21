@@ -61,7 +61,7 @@
     <link rel="icon" href="../../_static/favicon.ico"/>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="chronos2_forecaster" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html" />
+    <link rel="next" title="chronos" href="openstef_foundation_models.models.forecasting.chronos.html" />
     <link rel="prev" title="ResolvedCheckpoint" href="openstef_foundation_models.models.checkpoint.ResolvedCheckpoint.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -1158,6 +1158,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.catalog.html">catalog</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.checkpoint.html">checkpoint</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1168,13 +1169,17 @@
 </ul>
 </details></li>
 <li class="toctree-l3 current active has-children"><a aria-current="page" class="current reference internal" href="#">forecasting</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html">chronos2_forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html">chronos</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2Forecaster.html">Chronos2Forecaster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html">Chronos2HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3Forecaster.html">Chronos3Forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3HyperParams.html">Chronos3HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.ChronosHyperParams.html">ChronosHyperParams</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="openstef_foundation_models.presets.html">presets</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1308,8 +1313,8 @@ injected backend, not here.</p>
 <h2>Submodules<a class="headerlink" href="#submodules" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="autosummary longtable table">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html#module-openstef_foundation_models.models.forecasting.chronos2_forecaster" title="openstef_foundation_models.models.forecasting.chronos2_forecaster"><code class="xref py py-obj docutils literal notranslate"><span class="pre">openstef_foundation_models.models.forecasting.chronos2_forecaster</span></code></a></p></td>
-<td><p>Chronos-2 foundation-model forecaster.</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html#module-openstef_foundation_models.models.forecasting.chronos" title="openstef_foundation_models.models.forecasting.chronos"><code class="xref py py-obj docutils literal notranslate"><span class="pre">openstef_foundation_models.models.forecasting.chronos</span></code></a></p></td>
+<td><p>Chronos foundation-model forecasters.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1324,6 +1329,15 @@ injected backend, not here.</p>
 </tr>
 <tr class="row-even"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos2HyperParams</span></code>(*[, context_length])</p></td>
 <td><p>Hyperparameters for <code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos2Forecaster</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos3Forecaster</span></code>(*, quantiles, horizons, ...)</p></td>
+<td><p>Zero-shot probabilistic forecaster backed by a Chronos-3 checkpoint.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos3HyperParams</span></code>(*[, context_length])</p></td>
+<td><p>Hyperparameters for <code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos3Forecaster</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">ChronosHyperParams</span></code>(*[, context_length])</p></td>
+<td><p>Hyperparameters shared by the Chronos forecasters.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1351,11 +1365,11 @@ injected backend, not here.</p>
       </div>
     </a>
     <a class="right-next"
-       href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html"
+       href="openstef_foundation_models.models.forecasting.chronos.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">chronos2_forecaster</p>
+        <p class="prev-next-title">chronos</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>

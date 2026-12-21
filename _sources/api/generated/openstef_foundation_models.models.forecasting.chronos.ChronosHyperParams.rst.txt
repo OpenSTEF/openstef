@@ -2,12 +2,12 @@
 ..
 .. SPDX-License-Identifier: MPL-2.0
 
-Chronos2HyperParams
-===================
+ChronosHyperParams
+==================
 
-.. currentmodule:: openstef_foundation_models.models.forecasting.chronos2_forecaster
+.. currentmodule:: openstef_foundation_models.models.forecasting.chronos
 
-.. autoclass:: Chronos2HyperParams
+.. autoclass:: ChronosHyperParams
    :show-inheritance:
    :members:
    :special-members: __init__

@@ -424,6 +424,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_xgboost_gblinear_benchmark.html">XGBoost &amp; GBLinear</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_ensemble_benchmark.html">Ensemble Models</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_chronos2_benchmark.html">Chronos-2 (zero-shot)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/run_chronos3_benchmark.html">Chronos-3 (zero-shot)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../benchmarks/liander2024/compare_benchmark_runs.html">Compare Results</a></li>
 </ul>
 </details></li>
@@ -571,9 +572,9 @@ model on 45 days of Liander data.</p>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Training complete.
    quantile        R2  observed_probability
-0       0.5  0.408399              0.150926
-1       0.1 -1.003801              0.010185
-2       0.9  0.731379              0.388657
+0       0.5  0.410225              0.151157
+1       0.1 -1.004982              0.009954
+2       0.9  0.730784              0.389120
 </pre></div>
 </div>
 </div>
@@ -605,7 +606,7 @@ tiles represent more influential features.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/5cd3d491ba44dcdf3bdd2d08f67d08063ec76708f34f2360a7bec8d1c07649ac.png" src="../_images/5cd3d491ba44dcdf3bdd2d08f67d08063ec76708f34f2360a7bec8d1c07649ac.png" />
+<img alt="../_images/6e76b3a89b11cefb85ac99be605f0a7d66fe10db8e4da2320c2c2cb9dbbfad63.png" src="../_images/6e76b3a89b11cefb85ac99be605f0a7d66fe10db8e4da2320c2c2cb9dbbfad63.png" />
 </div>
 </div>
 </section>
@@ -655,7 +656,7 @@ The prediction line overlays the total.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/4fea3c1d0c01842605000a5b688cfd4490b90c2940ab7bfd2d3ff048a62c3160.png" src="../_images/4fea3c1d0c01842605000a5b688cfd4490b90c2940ab7bfd2d3ff048a62c3160.png" />
+<img alt="../_images/630c515ef9e056a0967219dc56337b95b5e3c2c95b97901a7f9777bd70f1c850.png" src="../_images/630c515ef9e056a0967219dc56337b95b5e3c2c95b97901a7f9777bd70f1c850.png" />
 </div>
 </div>
 </section>
@@ -681,7 +682,7 @@ features dominate unexpectedly, consider adjusting the pipeline via
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/7899b7c8669a04170b2d429e75f29b2221fad5c4ff1940a5fcee670516f89782.png" src="../_images/7899b7c8669a04170b2d429e75f29b2221fad5c4ff1940a5fcee670516f89782.png" />
+<img alt="../_images/5dd8ad48a1c67043301af1e22cc9314a8fc29a6b254e399425d393359b5e081f.png" src="../_images/5dd8ad48a1c67043301af1e22cc9314a8fc29a6b254e399425d393359b5e081f.png" />
 </div>
 </div>
 </section>
@@ -705,7 +706,7 @@ from the final value.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<img alt="../_images/4322f670c7a5a272a2e4a6e954b04ba8044868fb85766124ce5af5053928781d.png" src="../_images/4322f670c7a5a272a2e4a6e954b04ba8044868fb85766124ce5af5053928781d.png" />
+<img alt="../_images/cae8054576728dffb70b36bced7a98bf66d7624f9e5c7090afcb62a393ea4adc.png" src="../_images/cae8054576728dffb70b36bced7a98bf66d7624f9e5c7090afcb62a393ea4adc.png" />
 </div>
 </div>
 </section>
@@ -749,25 +750,25 @@ The plot defaults to P50 when no quantile is specified.</p>
 </div>
 </details>
 <div class="cell_output docutils container">
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:19,489][WARNING] No aggregation functions specified. Skipping fit.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:13:59,706][WARNING] No aggregation functions specified. Skipping fit.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:19,489][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:13:59,707][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:19,638][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:13:59,861][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:19,804][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:14:00,028][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:21,714][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:14:01,902][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:22,373][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:14:02,577][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
-<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-18 09:22:22,507][WARNING] No aggregation functions specified. Returning original data.
+<div class="output stderr highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[2026-12-21 15:14:02,712][WARNING] No aggregation functions specified. Returning original data.
 </pre></div>
 </div>
 </div>
@@ -786,7 +787,7 @@ The plot defaults to P50 when no quantile is specified.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/918e12a28734c97cdb99215d53536fd094f9cbec0e568b00c0d0eb35af508627.png" src="../_images/918e12a28734c97cdb99215d53536fd094f9cbec0e568b00c0d0eb35af508627.png" />
+<img alt="../_images/f57b146f1788bf814188a79c4d02aeb097d57314c6712bfec116458e7d9ef1f3.png" src="../_images/f57b146f1788bf814188a79c4d02aeb097d57314c6712bfec116458e7d9ef1f3.png" />
 </div>
 </div>
 </section>

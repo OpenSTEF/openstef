@@ -1158,6 +1158,7 @@
 <li class="toctree-l3 current active has-children"><a aria-current="page" class="current reference internal" href="#">catalog</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.checkpoint.html">checkpoint</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1168,13 +1169,17 @@
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.forecasting.html">forecasting</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.html">chronos2_forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html">chronos</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2Forecaster.html">Chronos2Forecaster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html">Chronos2HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3Forecaster.html">Chronos3Forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3HyperParams.html">Chronos3HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.ChronosHyperParams.html">ChronosHyperParams</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="openstef_foundation_models.presets.html">presets</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1300,9 +1305,10 @@
   <section id="module-openstef_foundation_models.models.catalog">
 <span id="catalog"></span><h1>catalog<a class="headerlink" href="#module-openstef_foundation_models.models.catalog" title="Link to this heading">#</a></h1>
 <p>Catalog of the foundation-model checkpoints OpenSTEF publishes.</p>
-<p>OpenSTEF publishes each model size to its own HuggingFace repo,
-<code class="docutils literal notranslate"><span class="pre">OpenSTEF/&lt;slug&gt;-onnx</span></code>, holding a few ONNX <em>variants</em> of the same weights. This
-module mirrors that naming convention so a user selects a checkpoint by size and
+<p>OpenSTEF publishes the ONNX <em>variants</em> of each model size. Chronos-2 sizes each get
+their own HuggingFace repo, <code class="docutils literal notranslate"><span class="pre">OpenSTEF/&lt;slug&gt;-onnx</span></code>. Chronos-3 sizes share one repo,
+<code class="docutils literal notranslate"><span class="pre">OpenSTEF/chronos-3-onnx</span></code>, with each size in its own folder, so a user downloads only
+the size they select. This module mirrors that layout so a user selects a checkpoint by size and
 variant instead of hand-typing repo ids and filenames. The strings here are the
 wire contract with the publisher (<code class="docutils literal notranslate"><span class="pre">openstef-checkpoints</span></code>); keeping them in one
 place is what lets the two repos stay in step.</p>
@@ -1332,6 +1338,9 @@ checkpoint can be selected and a config built without ONNX Runtime installed.</p
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html#openstef_foundation_models.models.Chronos2" title="openstef_foundation_models.models.catalog.Chronos2"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos2</span></code></a>(*values)</p></td>
 <td><p>The published Chronos-2 model sizes, each selectable as a Hub checkpoint.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html#openstef_foundation_models.models.Chronos3" title="openstef_foundation_models.models.catalog.Chronos3"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos3</span></code></a>(*values)</p></td>
+<td><p>The published Chronos-3 model sizes, each selectable as a Hub checkpoint.</p></td>
 </tr>
 </tbody>
 </table>

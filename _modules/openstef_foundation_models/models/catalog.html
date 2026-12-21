@@ -798,9 +798,10 @@ window.runMermaid = runMermaid;</script>
 
 <span class="sd">&quot;&quot;&quot;Catalog of the foundation-model checkpoints OpenSTEF publishes.</span>
 
-<span class="sd">OpenSTEF publishes each model size to its own HuggingFace repo,</span>
-<span class="sd">``OpenSTEF/&lt;slug&gt;-onnx``, holding a few ONNX *variants* of the same weights. This</span>
-<span class="sd">module mirrors that naming convention so a user selects a checkpoint by size and</span>
+<span class="sd">OpenSTEF publishes the ONNX *variants* of each model size. Chronos-2 sizes each get</span>
+<span class="sd">their own HuggingFace repo, ``OpenSTEF/&lt;slug&gt;-onnx``. Chronos-3 sizes share one repo,</span>
+<span class="sd">``OpenSTEF/chronos-3-onnx``, with each size in its own folder, so a user downloads only</span>
+<span class="sd">the size they select. This module mirrors that layout so a user selects a checkpoint by size and</span>
 <span class="sd">variant instead of hand-typing repo ids and filenames. The strings here are the</span>
 <span class="sd">wire contract with the publisher (``openstef-checkpoints``); keeping them in one</span>
 <span class="sd">place is what lets the two repos stay in step.</span>
@@ -833,6 +834,9 @@ window.runMermaid = runMermaid;</script>
 <span class="c1">#: HuggingFace namespace the checkpoints are published under. Shared by every</span>
 <span class="c1">#: published size, so it has no single model to live on.</span>
 <span class="n">HF_NAMESPACE</span> <span class="o">=</span> <span class="s2">&quot;OpenSTEF&quot;</span>
+
+<span class="c1">#: The one repo that holds every published Chronos-3 size, one folder each.</span>
+<span class="n">CHRONOS3_REPO</span> <span class="o">=</span> <span class="s2">&quot;chronos-3-onnx&quot;</span>
 
 
 <div class="viewcode-block" id="CheckpointVariant">
@@ -903,18 +907,95 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint`</span>
 <span class="sd">            pointing at the published weights and their metadata.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">_published_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="n">variant</span><span class="p">,</span> <span class="n">revision</span><span class="p">)</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="Chronos3">
+<a class="viewcode-back" href="../../../api/generated/openstef_foundation_models.models.catalog.Chronos3.html#openstef_foundation_models.models.Chronos3">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">Chronos3</span><span class="p">(</span><span class="n">StrEnum</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The published Chronos-3 model sizes, each selectable as a Hub checkpoint.</span>
+
+<span class="sd">    All sizes live in ``OpenSTEF/chronos-3-onnx``, one folder per size. The checkpoint points at the</span>
+<span class="sd">    size&#39;s own folder, so only that size&#39;s files are downloaded.</span>
+
+<span class="sd">    TINY is the default. The other sizes are available for users who accept the extra compute.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">TINY</span> <span class="o">=</span> <span class="s2">&quot;chronos-3-tiny&quot;</span>
+    <span class="n">MINI</span> <span class="o">=</span> <span class="s2">&quot;chronos-3-mini&quot;</span>
+    <span class="n">SMALL</span> <span class="o">=</span> <span class="s2">&quot;chronos-3-small&quot;</span>
+    <span class="n">BASE</span> <span class="o">=</span> <span class="s2">&quot;chronos-3-base&quot;</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">publishes_static</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether this size has a static-shape variant on the Hub.</span>
+
+<span class="sd">        SMALL and BASE ship dynamic only: their static graphs need several GB to load in ONNX Runtime, against</span>
+<span class="sd">        about 2 GB for the dynamic graph, and the static variant only buys speed.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``True`` for TINY and MINI, ``False`` for SMALL and BASE.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">Chronos3</span><span class="o">.</span><span class="n">SMALL</span><span class="p">,</span> <span class="n">Chronos3</span><span class="o">.</span><span class="n">BASE</span><span class="p">)</span>
+
+<div class="viewcode-block" id="Chronos3.checkpoint">
+<a class="viewcode-back" href="../../../api/generated/openstef_foundation_models.models.catalog.Chronos3.html#openstef_foundation_models.models.Chronos3.checkpoint">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">checkpoint</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">variant</span><span class="p">:</span> <span class="n">CheckpointVariant</span> <span class="o">=</span> <span class="n">CheckpointVariant</span><span class="o">.</span><span class="n">DYNAMIC</span><span class="p">,</span>
+        <span class="n">revision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HubCheckpoint</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the Hub checkpoint reference for this size and *variant*.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            variant: Which published ONNX variant to load. Defaults to the portable dynamic-shape build; pass</span>
+<span class="sd">                :attr:`CheckpointVariant.STATIC` on macOS to run on CoreML when the window matches the frozen size.</span>
+<span class="sd">            revision: Git revision (branch, tag, or commit) to download. Defaults to ``None``, which follows the</span>
+<span class="sd">                latest revision. Pin this to a trusted immutable commit when checkpoint integrity matters.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` pointing at the published</span>
+<span class="sd">            weights and their metadata.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: If *variant* is STATIC for a size that does not publish one (see :attr:`publishes_static`).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">variant</span> <span class="ow">is</span> <span class="n">CheckpointVariant</span><span class="o">.</span><span class="n">STATIC</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">publishes_static</span><span class="p">:</span>
+            <span class="n">msg</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s2"> publishes only the dynamic variant; use CheckpointVariant.DYNAMIC&quot;</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">HubCheckpoint</span><span class="p">(</span>
-            <span class="n">repo_id</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">HF_NAMESPACE</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s2">-onnx&quot;</span><span class="p">,</span>
-            <span class="n">filename</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}{</span><span class="n">variant</span><span class="o">.</span><span class="n">filename_suffix</span><span class="si">}</span><span class="s2">.onnx&quot;</span><span class="p">,</span>
+            <span class="n">repo_id</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">HF_NAMESPACE</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">CHRONOS3_REPO</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+            <span class="n">filename</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}{</span><span class="n">variant</span><span class="o">.</span><span class="n">filename_suffix</span><span class="si">}</span><span class="s2">.onnx&quot;</span><span class="p">,</span>
             <span class="n">revision</span><span class="o">=</span><span class="n">revision</span><span class="p">,</span>
         <span class="p">)</span></div>
 </div>
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_published_checkpoint</span><span class="p">(</span><span class="n">slug</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">variant</span><span class="p">:</span> <span class="n">CheckpointVariant</span><span class="p">,</span> <span class="n">revision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HubCheckpoint</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Build the Hub reference for a published model slug.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        slug: Model slug, which is also the HuggingFace repo stem and the weights-filename stem.</span>
+<span class="sd">        variant: Published ONNX variant to load.</span>
+<span class="sd">        revision: Git revision to download, or ``None`` for the latest.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A :class:`~openstef_foundation_models.models.checkpoint.HubCheckpoint` for the slug and variant.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">HubCheckpoint</span><span class="p">(</span>
+        <span class="n">repo_id</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">HF_NAMESPACE</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">slug</span><span class="si">}</span><span class="s2">-onnx&quot;</span><span class="p">,</span>
+        <span class="n">filename</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">slug</span><span class="si">}{</span><span class="n">variant</span><span class="o">.</span><span class="n">filename_suffix</span><span class="si">}</span><span class="s2">.onnx&quot;</span><span class="p">,</span>
+        <span class="n">revision</span><span class="o">=</span><span class="n">revision</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;CheckpointVariant&quot;</span><span class="p">,</span>
     <span class="s2">&quot;Chronos2&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Chronos3&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 </pre></div>
 

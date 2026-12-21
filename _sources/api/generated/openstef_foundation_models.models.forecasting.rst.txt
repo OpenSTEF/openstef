@@ -29,7 +29,7 @@ Submodules
    :toctree: .
    :template: module_overview.rst
 
-   openstef_foundation_models.models.forecasting.chronos2_forecaster
+   openstef_foundation_models.models.forecasting.chronos
 
 
 
@@ -45,6 +45,9 @@ Classes
 
    Chronos2Forecaster
    Chronos2HyperParams
+   Chronos3Forecaster
+   Chronos3HyperParams
+   ChronosHyperParams
 
 
 

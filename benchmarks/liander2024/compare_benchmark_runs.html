@@ -62,7 +62,7 @@
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
     <link rel="next" title="Custom Benchmark Templates" href="../custom/README.html" />
-    <link rel="prev" title="Chronos-2 Foundation-Model Benchmark" href="run_chronos2_benchmark.html" />
+    <link rel="prev" title="Chronos-3 Foundation-Model Benchmark" href="run_chronos3_benchmark.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
@@ -424,6 +424,7 @@
 <li class="toctree-l2"><a class="reference internal" href="run_xgboost_gblinear_benchmark.html">XGBoost &amp; GBLinear</a></li>
 <li class="toctree-l2"><a class="reference internal" href="run_ensemble_benchmark.html">Ensemble Models</a></li>
 <li class="toctree-l2"><a class="reference internal" href="run_chronos2_benchmark.html">Chronos-2 (zero-shot)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="run_chronos3_benchmark.html">Chronos-3 (zero-shot)</a></li>
 <li class="toctree-l2 current active"><a aria-current="page" class="current reference internal" href="#">Compare Results</a></li>
 </ul>
 </details></li>
@@ -535,6 +536,8 @@ the <em>XGBoost &amp; GBLinear</em> notebook).</p>
 
 <span class="n">BENCHMARK_DIR_GBLINEAR</span> <span class="o">=</span> <span class="n">BASE_DIR</span> <span class="o">/</span> <span class="s2">&quot;benchmark_results&quot;</span> <span class="o">/</span> <span class="s2">&quot;GBLinear&quot;</span>
 <span class="n">BENCHMARK_DIR_XGBOOST</span> <span class="o">=</span> <span class="n">BASE_DIR</span> <span class="o">/</span> <span class="s2">&quot;benchmark_results&quot;</span> <span class="o">/</span> <span class="s2">&quot;XGBoost&quot;</span>
+<span class="n">BENCHMARK_DIR_CHRONOS2</span> <span class="o">=</span> <span class="n">BASE_DIR</span> <span class="o">/</span> <span class="s2">&quot;benchmark_results&quot;</span> <span class="o">/</span> <span class="s2">&quot;Chronos2&quot;</span>
+<span class="n">BENCHMARK_DIR_CHRONOS3</span> <span class="o">=</span> <span class="n">BASE_DIR</span> <span class="o">/</span> <span class="s2">&quot;benchmark_results&quot;</span> <span class="o">/</span> <span class="s2">&quot;Chronos3&quot;</span>
 </pre></div>
 </div>
 </div>
@@ -543,7 +546,9 @@ the <em>XGBoost &amp; GBLinear</em> notebook).</p>
 <section id="load-run-results">
 <h2>Load run results<a class="headerlink" href="#load-run-results" title="Link to this heading">#</a></h2>
 <p>Each run is identified by a name and backed by a <code class="docutils literal notranslate"><span class="pre">LocalBenchmarkStorage</span></code> that
-points at the directory where that model’s results were saved.</p>
+points at the directory where that model’s results were saved. GBLinear and XGBoost
+are required. Chronos-2 and each Chronos-3 size are included when their results exist,
+so you can compare whichever foundation models you have run.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">check_dirs</span> <span class="o">=</span> <span class="p">[</span>
@@ -559,6 +564,14 @@ points at the directory where that model’s results were saved.</p>
     <span class="s2">&quot;gblinear&quot;</span><span class="p">:</span> <span class="n">LocalBenchmarkStorage</span><span class="p">(</span><span class="n">base_path</span><span class="o">=</span><span class="n">BENCHMARK_DIR_GBLINEAR</span><span class="p">),</span>
     <span class="s2">&quot;xgboost&quot;</span><span class="p">:</span> <span class="n">LocalBenchmarkStorage</span><span class="p">(</span><span class="n">base_path</span><span class="o">=</span><span class="n">BENCHMARK_DIR_XGBOOST</span><span class="p">),</span>
 <span class="p">}</span>
+
+<span class="k">if</span> <span class="n">BENCHMARK_DIR_CHRONOS2</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">run_storages</span><span class="p">[</span><span class="s2">&quot;chronos2&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">LocalBenchmarkStorage</span><span class="p">(</span><span class="n">base_path</span><span class="o">=</span><span class="n">BENCHMARK_DIR_CHRONOS2</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">chronos3_size</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;chronos-3-tiny&quot;</span><span class="p">,</span> <span class="s2">&quot;chronos-3-mini&quot;</span><span class="p">,</span> <span class="s2">&quot;chronos-3-small&quot;</span><span class="p">,</span> <span class="s2">&quot;chronos-3-base&quot;</span><span class="p">]:</span>
+    <span class="n">chronos3_dir</span> <span class="o">=</span> <span class="n">BENCHMARK_DIR_CHRONOS3</span> <span class="o">/</span> <span class="n">chronos3_size</span>
+    <span class="k">if</span> <span class="n">chronos3_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+        <span class="n">run_storages</span><span class="p">[</span><span class="n">chronos3_size</span><span class="p">]</span> <span class="o">=</span> <span class="n">LocalBenchmarkStorage</span><span class="p">(</span><span class="n">base_path</span><span class="o">=</span><span class="n">chronos3_dir</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -598,12 +611,12 @@ Liander 2024 analysis config, and produces comparison visualizations.</p>
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="run_chronos2_benchmark.html"
+       href="run_chronos3_benchmark.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">Chronos-2 Foundation-Model Benchmark</p>
+        <p class="prev-next-title">Chronos-3 Foundation-Model Benchmark</p>
       </div>
     </a>
     <a class="right-next"

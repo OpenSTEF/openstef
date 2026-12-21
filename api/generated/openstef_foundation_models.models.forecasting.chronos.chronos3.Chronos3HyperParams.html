@@ -7,7 +7,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>chronos2_forecaster &#8212; OpenSTEF 0.0.0 documentation</title>
+    <title>Chronos3HyperParams &#8212; OpenSTEF 0.0.0 documentation</title>
   
   
   
@@ -49,7 +49,7 @@
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
     <script src="../../_static/copybutton.js?v=97f0b27d"></script>
     <script src="../../_static/design-tabs.js?v=f930bc37"></script>
-    <script>DOCUMENTATION_OPTIONS.pagename = 'api/generated/openstef_foundation_models.models.forecasting.chronos2_forecaster';</script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'api/generated/openstef_foundation_models.models.forecasting.chronos.chronos3.Chronos3HyperParams';</script>
     <script>
         DOCUMENTATION_OPTIONS.theme_version = '0.24.0';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = '_static/versions.json';
@@ -61,8 +61,8 @@
     <link rel="icon" href="../../_static/favicon.ico"/>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="Chronos2Forecaster" href="openstef_foundation_models.models.forecasting.chronos2_forecaster.Chronos2Forecaster.html" />
-    <link rel="prev" title="forecasting" href="openstef_foundation_models.models.forecasting.html" />
+    <link rel="next" title="common" href="openstef_foundation_models.models.forecasting.chronos.common.html" />
+    <link rel="prev" title="Chronos3Forecaster" href="openstef_foundation_models.models.forecasting.chronos.chronos3.Chronos3Forecaster.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
@@ -1158,6 +1158,7 @@
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.catalog.html">catalog</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.catalog.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="openstef_foundation_models.models.checkpoint.html">checkpoint</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1168,13 +1169,17 @@
 </ul>
 </details></li>
 <li class="toctree-l3 current active has-children"><a class="reference internal" href="openstef_foundation_models.models.forecasting.html">forecasting</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
-<li class="toctree-l4 current active"><a aria-current="page" class="current reference internal" href="#">chronos2_forecaster</a></li>
+<li class="toctree-l4 current active"><a class="reference internal" href="openstef_foundation_models.models.forecasting.chronos.html">chronos</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2Forecaster.html">Chronos2Forecaster</a></li>
 <li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos2HyperParams.html">Chronos2HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3Forecaster.html">Chronos3Forecaster</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.Chronos3HyperParams.html">Chronos3HyperParams</a></li>
+<li class="toctree-l4"><a class="reference internal" href="openstef_foundation_models.models.forecasting.ChronosHyperParams.html">ChronosHyperParams</a></li>
 </ul>
 </details></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.CheckpointVariant.html">CheckpointVariant</a></li>
 <li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos2.html">Chronos2</a></li>
+<li class="toctree-l3"><a class="reference internal" href="openstef_foundation_models.models.Chronos3.html">Chronos3</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="openstef_foundation_models.presets.html">presets</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -1283,7 +1288,13 @@
     
     <li class="breadcrumb-item"><a href="openstef_foundation_models.models.forecasting.html" class="nav-link">forecasting</a></li>
     
-    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">chronos2_forecaster</span></li>
+    
+    <li class="breadcrumb-item"><a href="openstef_foundation_models.models.forecasting.chronos.html" class="nav-link">chronos</a></li>
+    
+    
+    <li class="breadcrumb-item"><a href="openstef_foundation_models.models.forecasting.chronos.chronos3.html" class="nav-link">chronos3</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Chronos3HyperParams</span></li>
   </ul>
 </nav>
 </div>
@@ -1300,42 +1311,44 @@
 <div id="searchbox"></div>
                 <article class="bd-article">
                   
-  <section id="module-openstef_foundation_models.models.forecasting.chronos2_forecaster">
-<span id="chronos2-forecaster"></span><h1>chronos2_forecaster<a class="headerlink" href="#module-openstef_foundation_models.models.forecasting.chronos2_forecaster" title="Link to this heading">#</a></h1>
-<p>Chronos-2 foundation-model forecaster.</p>
-<p><code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos2Forecaster</span></code> adapts the generic
-<a class="reference internal" href="openstef_foundation_models.inference.InferenceBackend.html#openstef_foundation_models.inference.InferenceBackend" title="openstef_foundation_models.inference.backend.InferenceBackend"><code class="xref py py-class docutils literal notranslate"><span class="pre">InferenceBackend</span></code></a> to the
-OpenSTEF <code class="xref py py-class docutils literal notranslate"><span class="pre">Forecaster</span></code>
-contract. It owns the Chronos-2 specific pre- and post-processing while the
-backend stays model-agnostic:</p>
-<ul class="simple">
-<li><p><strong>Preprocessing</strong> builds the <code class="docutils literal notranslate"><span class="pre">context</span></code>, <code class="docutils literal notranslate"><span class="pre">attention_mask</span></code>, <code class="docutils literal notranslate"><span class="pre">group_ids</span></code>,
-<code class="docutils literal notranslate"><span class="pre">future_covariates</span></code> and <code class="docutils literal notranslate"><span class="pre">future_covariates_mask</span></code> tensors. Every non-target
-feature column is treated as a <em>known</em> covariate: its history feeds an extra
-context row and its horizon values feed <code class="docutils literal notranslate"><span class="pre">future_covariates</span></code>. Chronos-2
-shares attention within a group, so the target series and its covariates share
-one <code class="docutils literal notranslate"><span class="pre">group_id</span></code>. Chronos-2 normalises each series internally, so raw values
-are fed unscaled.</p></li>
-<li><p><strong>Postprocessing</strong> picks each series’ target row out of the batched output,
-slices the model’s frozen horizon to the requested length and resamples the
-model-native quantile grid onto the requested quantiles.</p></li>
+  <section id="chronos3hyperparams">
+<h1>Chronos3HyperParams<a class="headerlink" href="#chronos3hyperparams" title="Link to this heading">#</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">openstef_foundation_models.models.forecasting.chronos.chronos3.</span></span><span class="sig-name descname"><span class="pre">Chronos3HyperParams</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">context_length</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/datetime.html#datetime.timedelta" title="(in Python v3.15)"><span class="pre">timedelta</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/openstef_foundation_models/models/forecasting/chronos/chronos3.html#Chronos3HyperParams"><span class="viewcode-link"><span class="pre">[source]</span></span></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">ChronosHyperParams</span></code></p>
+<p>Hyperparameters for <code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos3Forecaster</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>context_length</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/datetime.html#datetime.timedelta" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">timedelta</span></code></a> | <span class="highlight sphinx_autodoc_typehints-value"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="kc"><span class="pre">None</span></span></code></a></span></span>)</p>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">model_config</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.ClassVar" title="(in Python v3.15)"><span class="pre">ClassVar</span></a><span class="p"><span class="pre">[</span></span><span class="pre">ConfigDict</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'arbitrary_types_allowed':</span> <span class="pre">False,</span> <span class="pre">'extra':</span> <span class="pre">'ignore',</span> <span class="pre">'protected_namespaces':</span> <span class="pre">()}</span></span></dt>
+<dd><p>Configuration for the model, should be a dictionary conforming to [<cite>ConfigDict</cite>][pydantic.config.ConfigDict].</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">model_post_init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><span class="pre">Any</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span></dt>
+<dd><p>This function is meant to behave like a BaseModel method to initialize private attributes.</p>
+<p>It takes context as an argument since that’s what pydantic-core passes when calling it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>self</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">BaseModel</span></code></span>) – The BaseModel instance.</p></li>
+<li><p><strong>context</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a></span>) – The context.</p></li>
 </ul>
-<p>The model is zero-shot: there is nothing to train, so <code class="xref py py-meth docutils literal notranslate"><span class="pre">fit()</span></code> is a no-op and
-<code class="xref py py-attr docutils literal notranslate"><span class="pre">is_fitted</span></code> is always <code class="docutils literal notranslate"><span class="pre">True</span></code> once a backend is attached.</p>
-<section id="classes">
-<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">#</a></h2>
-<div class="pst-scrollable-table-container"><table class="autosummary longtable table">
-<tbody>
-<tr class="row-odd"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos2Forecaster</span></code>(*, quantiles, horizons, ...)</p></td>
-<td><p>Zero-shot probabilistic forecaster backed by a Chronos-2 checkpoint.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">Chronos2HyperParams</span></code>(*[, context_length])</p></td>
-<td><p>Hyperparameters for <code class="xref py py-class docutils literal notranslate"><span class="pre">Chronos2Forecaster</span></code>.</p></td>
-</tr>
-</tbody>
-</table>
-</div>
-</section>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><span class="highlight sphinx_autodoc_typehints-value"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="kc"><span class="pre">None</span></span></code></a></span></span></p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -1349,20 +1362,20 @@ model-native quantile grid onto the requested quantiles.</p></li>
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="openstef_foundation_models.models.forecasting.html"
+       href="openstef_foundation_models.models.forecasting.chronos.chronos3.Chronos3Forecaster.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">forecasting</p>
+        <p class="prev-next-title">Chronos3Forecaster</p>
       </div>
     </a>
     <a class="right-next"
-       href="openstef_foundation_models.models.forecasting.chronos2_forecaster.Chronos2Forecaster.html"
+       href="openstef_foundation_models.models.forecasting.chronos.common.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Chronos2Forecaster</p>
+        <p class="prev-next-title">common</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
@@ -1378,22 +1391,10 @@ model-native quantile grid onto the requested quantiles.</p></li>
 
 
   <div class="sidebar-secondary-item">
-<div
-    id="pst-page-navigation-heading-2"
-    class="page-toc tocsection onthispage">
-    <i class="fa-solid fa-list"></i> On this page
-  </div>
-  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
-    <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#classes">Classes</a></li>
-</ul>
-  </nav></div>
-
-  <div class="sidebar-secondary-item">
 
   
   <div class="tocsection editthispage">
-    <a href="https://github.com/OpenSTEF/openstef/edit/main/docs/source/api/generated/openstef_foundation_models.models.forecasting.chronos2_forecaster.rst">
+    <a href="https://github.com/OpenSTEF/openstef/edit/main/docs/source/api/generated/openstef_foundation_models.models.forecasting.chronos.chronos3.Chronos3HyperParams.rst">
       <i class="fa-solid fa-pencil"></i>
       
       
