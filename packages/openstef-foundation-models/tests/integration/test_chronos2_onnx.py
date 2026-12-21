@@ -9,19 +9,74 @@ pre-/post-processing, and quantile resampling — against the actual artifact.
 They are marked ``slow`` + ``integration`` and skip when the artifact is absent.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from openstef_beam.backtesting.restricted_horizon_timeseries import RestrictedHorizonVersionedTimeSeries
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
+from openstef_core.datasets.versioned_timeseries_dataset import VersionedTimeSeriesDataset
 from openstef_core.types import LeadTime, Quantile
 from openstef_foundation_models.inference.onnx_backend import OnnxBackend
-from openstef_foundation_models.models.checkpoint import CheckpointMetadata
+from openstef_foundation_models.integrations.beam import FoundationModelBacktestForecaster
+from openstef_foundation_models.models.checkpoint import (
+    CheckpointMetadata,
+    LocalCheckpoint,
+    ResolvedCheckpoint,
+)
 from openstef_foundation_models.models.forecasting import Chronos2Forecaster
+from openstef_models.models.forecasting_model import ForecastingModel
+from openstef_models.workflows.custom_forecasting_workflow import CustomForecastingWorkflow
 
 pytestmark = [pytest.mark.slow, pytest.mark.integration]
+
+
+# SPDX-FileCopyrightText: 2025 Contributors to the OpenSTEF project <openstef@lfenergy.org>
+#
+# SPDX-License-Identifier: MPL-2.0
+
+
+#: Default location of the exported FP32 weights inside the export lab.
+_DEFAULT_ARTIFACT = Path("chronos-onnx-lab/artifacts/chronos-2.onnx")
+
+
+def _repo_root() -> Path:
+    """Locate the repository root (four levels above this test file)."""
+    return Path(__file__).resolve().parents[4]
+
+
+@pytest.fixture(scope="session")
+def onnx_artifact() -> Path:
+    """Resolve the Chronos-2 ONNX weights, skipping the test when absent."""
+    path = _repo_root() / _DEFAULT_ARTIFACT
+    if not path.is_file():
+        pytest.skip(f"Chronos-2 ONNX artifact not found at {path}; export it with the chronos-onnx-lab script.")
+    return path
+
+
+@pytest.fixture(scope="session")
+def chronos2_metadata(onnx_artifact: Path) -> CheckpointMetadata:
+    """Metadata describing the exported checkpoint, read from its JSON file."""
+    metadata_path = onnx_artifact.with_suffix(".metadata.json")
+    if not metadata_path.is_file():
+        pytest.skip(f"Checkpoint metadata not found at {metadata_path}; re-export to generate it.")
+    return CheckpointMetadata.model_validate_json(metadata_path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="session")
+def resolved_checkpoint(onnx_artifact: Path) -> ResolvedCheckpoint:
+    """Resolve the artifact against its auto-discovered metadata file."""
+    return LocalCheckpoint(path=onnx_artifact).resolve()
+
+
+@pytest.fixture(scope="session")
+def onnx_backend(resolved_checkpoint: ResolvedCheckpoint) -> OnnxBackend:
+    """A single ONNX backend, built once and shared across the session (load-once)."""
+    return OnnxBackend.from_checkpoint(resolved_checkpoint)
+
 
 SAMPLE_INTERVAL = timedelta(minutes=15)
 N_NATIVE_QUANTILES = 21
@@ -256,3 +311,54 @@ def test_chronos2_forecaster_conditions_on_covariates(onnx_backend: OnnxBackend)
         covariate_forecast.quantiles_data.to_numpy(),
         baseline_forecast.quantiles_data.to_numpy(),
     )
+
+
+SAMPLE_INTERVAL = timedelta(minutes=15)
+QUANTILES = [Quantile(0.1), Quantile(0.5), Quantile(0.9)]
+
+
+def _make_dataset(periods: int) -> tuple[VersionedTimeSeriesDataset, pd.DatetimeIndex]:
+    """Build a versioned 'load' dataset available at each timestamp."""
+    timestamps = pd.date_range(start="2025-01-01", periods=periods, freq=SAMPLE_INTERVAL, name="timestamp")
+    steps_per_day = int(timedelta(days=1) / SAMPLE_INTERVAL)
+    load = 100.0 + 30.0 * np.sin(2 * np.pi * np.arange(periods) / steps_per_day)
+    data = pd.DataFrame({"available_at": timestamps, "load": load}, index=timestamps)
+    dataset = VersionedTimeSeriesDataset.from_dataframe(data=data, sample_interval=SAMPLE_INTERVAL)
+    return dataset, timestamps
+
+
+def _restricted(dataset: VersionedTimeSeriesDataset, horizon: datetime) -> RestrictedHorizonVersionedTimeSeries:
+    return RestrictedHorizonVersionedTimeSeries(dataset=dataset, horizon=horizon)
+
+
+def test_adapter_runs_real_forecaster_load_once(onnx_backend: OnnxBackend) -> None:
+    """A multi-window backtest reuses one ONNX session and forecasts every window."""
+    # Arrange
+    forecaster = Chronos2Forecaster(
+        backend=onnx_backend,
+        quantiles=QUANTILES,
+        horizons=[LeadTime.from_string("PT6H")],
+    )
+    workflow = CustomForecastingWorkflow(
+        model=ForecastingModel(forecaster=forecaster, target_column="load"),
+        model_id="chronos2-backtest",
+    )
+    adapter = FoundationModelBacktestForecaster(workflow=workflow)
+    dataset, timestamps = _make_dataset(periods=10 * 96)
+    horizons = [timestamps[index].to_pydatetime() for index in (4 * 96, 6 * 96, 8 * 96)]
+    windows = [_restricted(dataset, horizon) for horizon in horizons]
+    session_before = onnx_backend._session  # the same session object must be reused across windows
+
+    # Act
+    forecasts = [adapter.predict(window) for window in windows]
+
+    # Assert
+    assert len(forecasts) == len(windows)
+    for forecast, horizon in zip(forecasts, horizons, strict=True):
+        assert forecast is not None
+        assert forecast.data.index[0].to_pydatetime() == horizon
+        assert {q.format() for q in QUANTILES} <= set(forecast.data.columns)
+    # Load-once: the same forecaster (and its single ONNX session) served every window.
+    assert isinstance(adapter.workflow.model, ForecastingModel)
+    assert adapter.workflow.model.forecaster is forecaster
+    assert onnx_backend._session is session_before

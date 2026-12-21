@@ -88,6 +88,8 @@ logging.basicConfig(level=logging.INFO, format="[%(asctime)s][%(levelname)s] %(m
 
 # %%
 OUTPUT_PATH = Path("./benchmark_results")
+# Real files, not HF-cache symlinks: safe_path_join rejects paths that resolve outside the dataset dir.
+DATA_DIR = Path("./liander_dataset")
 
 # Number of forecast windows Chronos-3 stacks into a single backend call. Results are written per
 # run directory, so changing this only changes the batching, not the output location.
@@ -208,7 +210,9 @@ def make_forecaster_factory(
 
 # %%
 if __name__ == "__main__":
-    data_dir = Path(snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset"))
+    data_dir = Path(
+        snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset", local_dir=DATA_DIR)
+    )
 
     for size in SIZES:
         chronos3_factory = make_forecaster_factory(build_workflow(size))
