@@ -54,12 +54,16 @@ OUTPUT_PATH = BASE_DIR / "./benchmark_results_comparison"
 
 BENCHMARK_DIR_GBLINEAR = BASE_DIR / "benchmark_results" / "GBLinear"
 BENCHMARK_DIR_XGBOOST = BASE_DIR / "benchmark_results" / "XGBoost"
+BENCHMARK_DIR_CHRONOS2 = BASE_DIR / "benchmark_results" / "Chronos2"
+BENCHMARK_DIR_CHRONOS3 = BASE_DIR / "benchmark_results" / "Chronos3"
 
 # %% [markdown]
 # ## Load run results
 #
 # Each run is identified by a name and backed by a `LocalBenchmarkStorage` that
-# points at the directory where that model's results were saved.
+# points at the directory where that model's results were saved. GBLinear and XGBoost
+# are required. Chronos-2 and each Chronos-3 size are included when their results exist,
+# so you can compare whichever foundation models you have run.
 
 # %%
 check_dirs = [
@@ -75,6 +79,14 @@ run_storages: dict[RunName, BenchmarkStorage] = {
     "gblinear": LocalBenchmarkStorage(base_path=BENCHMARK_DIR_GBLINEAR),
     "xgboost": LocalBenchmarkStorage(base_path=BENCHMARK_DIR_XGBOOST),
 }
+
+if BENCHMARK_DIR_CHRONOS2.exists():
+    run_storages["chronos2"] = LocalBenchmarkStorage(base_path=BENCHMARK_DIR_CHRONOS2)
+
+for chronos3_size in ["chronos-3-tiny", "chronos-3-mini", "chronos-3-small", "chronos-3-base"]:
+    chronos3_dir = BENCHMARK_DIR_CHRONOS3 / chronos3_size
+    if chronos3_dir.exists():
+        run_storages[chronos3_size] = LocalBenchmarkStorage(base_path=chronos3_dir)
 
 # %% [markdown]
 # ## Run comparison
