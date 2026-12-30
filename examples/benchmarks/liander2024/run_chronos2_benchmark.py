@@ -89,6 +89,7 @@ logging.basicConfig(level=logging.INFO, format="[%(asctime)s][%(levelname)s] %(m
 
 # %%
 OUTPUT_PATH = Path("./benchmark_results")
+DATA_DIR = Path("./liander_dataset")
 
 # Number of forecast windows Chronos-2 stacks into a single backend call. The
 # backtest pipeline groups consecutive windows per target into batches of this
@@ -188,7 +189,9 @@ def chronos2_factory(_context: BenchmarkContext, _target: BenchmarkTarget) -> Fo
 
 # %%
 if __name__ == "__main__":
-    data_dir = Path(snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset"))
+    data_dir = Path(
+        snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset", local_dir=DATA_DIR)
+    )
 
     create_liander2024_benchmark_runner(
         data_dir=data_dir,

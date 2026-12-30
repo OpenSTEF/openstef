@@ -202,7 +202,7 @@ def create_liander2024_benchmark_runner(
     """Create benchmark pipeline for Liander2024 dataset.
 
     Args:
-        data_dir: Dataset directory. Downloads from HuggingFace if None.
+        data_dir: Dataset directory. Downloads from HuggingFace to ``./liander_dataset`` if None.
         storage: Storage backend for results.
         callbacks: Callbacks to use during benchmarking.
         target_provider: Custom target provider. Creates default if None.
@@ -218,8 +218,14 @@ def create_liander2024_benchmark_runner(
         ... )
     """
     if data_dir is None:
+        # The HuggingFace cache consists of symlinks, which `safe_path_join` rejects. `local_dir` gives regular files.
         data_dir = Path(
-            snapshot_download(repo_id="OpenSTEF/liander2024-stef-benchmark", repo_type="dataset", revision=revision)
+            snapshot_download(
+                repo_id="OpenSTEF/liander2024-stef-benchmark",
+                repo_type="dataset",
+                revision=revision,
+                local_dir=Path("./liander_dataset"),
+            )
         )
 
     return BenchmarkPipeline[BenchmarkTarget, list[Liander2024Category]](
