@@ -34,7 +34,6 @@
 # Change `ensemble_type` below to try different strategies:
 # - `"learned_weights"` — a combiner model learns per-quantile weights
 # - `"stacking"` — base model outputs become features for a meta-model
-# - `"rules"` — fixed rule-based combination
 # ```
 
 # %% tags=["remove-cell"]
@@ -68,7 +67,6 @@ from openstef_core.types import LeadTime, Q
 from openstef_meta.presets import (
     EnsembleForecastingWorkflowConfig,
 )
-from openstef_models.integrations.mlflow.mlflow_storage import MLFlowStorage
 from openstef_models.transforms.general import SampleWeightConfig
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s][%(levelname)s] %(message)s")
@@ -84,9 +82,9 @@ OUTPUT_PATH = Path("./benchmark_results")
 
 N_PROCESSES = int(os.environ.get("OPENSTEF_N_PROCESSES", "1"))
 
-ensemble_type = "learned_weights"  # "stacking", "learned_weights" or "rules"
+ensemble_type = "learned_weights"  # "learned_weights" or "stacking"
 base_models = ["lgbm", "gblinear"]  # combination of "lgbm", "gblinear", "xgboost" and "lgbm_linear"
-combiner_model = "lgbm"  # "lgbm", "xgboost", "rf" or "logistic" for learned weights; "gblinear" for stacking
+combiner_model = "lgbm"  # "lgbm", "xgboost", "rf" or "logistic" for learned weights; "lgbm" or "gblinear" for stacking
 
 model = "Ensemble_" + "_".join(base_models) + "_" + ensemble_type + "_" + combiner_model
 
@@ -112,16 +110,6 @@ BENCHMARK_FILTER: list[Liander2024Category] | None = None
 # settings: which base models to use, the combiner strategy, and per-model sample weights.
 
 # %%
-USE_MLFLOW_STORAGE = os.environ.get("OPENSTEF_MLFLOW_STORAGE", "true").lower() == "true"
-
-if USE_MLFLOW_STORAGE:
-    storage = MLFlowStorage(
-        tracking_uri=str(OUTPUT_PATH / "mlflow_artifacts"),
-        local_artifacts_path=OUTPUT_PATH / "mlflow_tracking_artifacts",
-    )
-else:
-    storage = None
-
 workflow_config = EnsembleForecastingWorkflowConfig(
     model_id="common_model_",
     ensemble_type=ensemble_type,
@@ -177,6 +165,7 @@ if __name__ == "__main__":
     ).run(
         forecaster_factory=create_openstef4_preset_backtest_forecaster(
             workflow_config=workflow_config,
+            backtest_config=backtest_config,
             cache_dir=OUTPUT_PATH / "cache",
         ),
         run_name=model,
