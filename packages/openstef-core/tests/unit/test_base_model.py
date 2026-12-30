@@ -103,7 +103,11 @@ def test_roundtrip(tmp_path: Path):
 @pytest.mark.parametrize("name", ["learning_rate", "eta"])
 def test_field_with_alias_accepts_both_names(name: str):
     """A field is not silently ignored under its own name when it also has an alias."""
-    assert AliasConfig.model_validate({name: 0.01}).learning_rate == 0.01
+    # Act
+    config = AliasConfig.model_validate({name: 0.01})
+
+    # Assert
+    assert config.learning_rate == 0.01
 
 
 def test_yaml_round_trip_keeps_field_with_alias(tmp_path: Path):
