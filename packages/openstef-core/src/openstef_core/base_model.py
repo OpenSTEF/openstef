@@ -43,6 +43,7 @@ class BaseConfig(PydanticBaseModel):
         protected_namespaces=(),
         extra="ignore",
         arbitrary_types_allowed=False,
+        validate_by_name=True,
     )
 
     @classmethod
