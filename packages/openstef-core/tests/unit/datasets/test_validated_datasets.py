@@ -386,3 +386,21 @@ def test_ensemble_forecast_dataset__column_missing_separator_raises(forecast_ind
     # Act & Assert
     with pytest.raises(ValueError, match=r"Column missing separator"):
         EnsembleForecastDataset(data=data, sample_interval=timedelta(hours=1))
+
+
+def test_ensemble_forecast_dataset__keeps_order_of_members(forecast_index: pd.DatetimeIndex):
+    """Members keep the order in which they were given, which must be the same in every Python process."""
+    # Arrange
+    names = ["xgboost", "lgbm", "gblinear", "median", "flatliner", "chronos"]
+    quantiles = [Quantile(0.5), Quantile(0.1), Quantile(0.9)]
+    member = ForecastDataset(
+        data=pd.DataFrame({q.format(): 1.0 for q in quantiles}, index=forecast_index),
+        sample_interval=timedelta(hours=1),
+    )
+
+    # Act
+    dataset = EnsembleForecastDataset.from_forecast_datasets(dict.fromkeys(names, member))
+
+    # Assert
+    assert dataset.forecaster_names == names
+    assert dataset.quantiles == quantiles

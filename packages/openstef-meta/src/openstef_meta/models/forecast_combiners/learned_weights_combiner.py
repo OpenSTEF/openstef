@@ -270,7 +270,8 @@ class WeightsCombiner(ForecastCombiner):
             weights_array = pd.DataFrame(0, index=base_predictions.index, columns=self._label_encoder.classes_)
             weights_array[self._label_encoder.classes_[0]] = 1.0
         else:
-            weights_array = model.predict_proba(base_predictions)  # ty: ignore[unresolved-attribute]
+            # Not every classifier checks column names, so restore the column order used in training.
+            weights_array = model.predict_proba(base_predictions[self._feature_names])  # ty: ignore[unresolved-attribute]
 
         return pd.DataFrame(weights_array, index=base_predictions.index, columns=self._label_encoder.classes_)
 

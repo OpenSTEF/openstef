@@ -9,7 +9,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from openstef_core.datasets.validated_datasets import EnsembleForecastDataset, ForecastInputDataset
+from openstef_core.datasets.validated_datasets import (
+    EnsembleForecastDataset,
+    ForecastDataset,
+    ForecastInputDataset,
+)
 from openstef_core.exceptions import NotFittedError
 from openstef_core.types import LeadTime, Q
 from openstef_meta.models.forecast_combiners.learned_weights_combiner import (
@@ -70,6 +74,36 @@ def test_quantile_weights_combiner__fit_predict(
 
     stds = result.data.std()
     assert (stds > 0).all(), f"All columns should have variation, got stds: {dict(stds)}"
+
+
+def test_predict_does_not_depend_on_member_order(combiner: WeightsCombiner) -> None:
+    """A fitted combiner gives the same forecast when its members arrive in another order."""
+    # Arrange: one member is good at low load, the other at high load
+    rng = np.random.default_rng(42)
+    load = rng.uniform(0.0, 200.0, 500)
+    index = pd.date_range("2025-01-01", periods=len(load), freq="15min", tz="UTC")
+    predictions = {
+        "lgbm": np.where(load < 100.0, load, load + 40.0),
+        "gblinear": np.where(load < 100.0, load - 40.0, load),
+    }
+    members = {
+        name: ForecastDataset(
+            data=pd.DataFrame({"load": load, **{q.format(): values for q in combiner.quantiles}}, index=index),
+            sample_interval=timedelta(minutes=15),
+        )
+        for name, values in predictions.items()
+    }
+    data = EnsembleForecastDataset.from_forecast_datasets(members)
+    reordered = EnsembleForecastDataset.from_forecast_datasets(dict(reversed(members.items())))
+    assert reordered.forecaster_names == data.forecaster_names[::-1]
+    combiner.fit(data)
+
+    # Act
+    expected = combiner.predict(data)
+    result = combiner.predict(reordered)
+
+    # Assert
+    pd.testing.assert_frame_equal(result.data, expected.data)
 
 
 def test_weights_combiner_not_fitted_error(
