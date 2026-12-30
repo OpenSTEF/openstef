@@ -10,9 +10,9 @@ Mimics OpenSTEF-models forecasting workflow with ensemble capabilities.
 import re
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, Self, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from openstef_beam.evaluation.metric_providers import (
     MetricDirection,
@@ -104,7 +104,7 @@ class EnsembleForecastingWorkflowConfig(BaseConfig):
 
     # Forecast configuration
     quantiles: list[Quantile] = Field(
-        default=[Q(0.5)],
+        default=[Q(0.1), Q(0.5), Q(0.9)],
         description="List of quantiles to predict for probabilistic forecasting.",
     )
 
@@ -112,7 +112,7 @@ class EnsembleForecastingWorkflowConfig(BaseConfig):
         default="quantiles",
         description="'quantiles' (default) estimates forecast mean and standard deviation from at least two "
         "forecast quantiles. 'residuals' estimates standard deviation from historical P50 forecast errors "
-        "and supports P50-only forecasts.",
+        "and is required for P50-only forecasts.",
     )
 
     sample_interval: timedelta = Field(
@@ -342,6 +342,24 @@ class EnsembleForecastingWorkflowConfig(BaseConfig):
         default_factory=dict,
         description="Optional metadata tags for experiment tracking.",
     )
+
+    @model_validator(mode="after")
+    def _check_stdev_method(self) -> Self:
+        """Fail here instead of at the end of training.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            ValueError: If the 'quantiles' method is used with fewer than two quantiles.
+        """
+        if self.stdev_method == "quantiles" and len(self.quantiles) < 2:  # noqa: PLR2004
+            msg = (
+                "stdev_method='quantiles' needs at least two quantiles. Set stdev_method='residuals' "
+                "for a P50-only forecast, or configure more quantiles."
+            )
+            raise ValueError(msg)
+        return self
 
 
 def _checks(config: EnsembleForecastingWorkflowConfig) -> list[Transform[TimeSeriesDataset, TimeSeriesDataset]]:

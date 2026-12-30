@@ -134,8 +134,9 @@ accept ``stdev_method="quantiles"`` (the default) or ``stdev_method="residuals"`
   This supports P50-only forecasts if enough historical residuals are available.
   It does not calculate ``forecast_mean``; P50 remains the median.
 
-For P50-only forecasts, set ``stdev_method="residuals"`` to use
-``ResidualsStandardDeviationAdder``.
+The presets forecast P10, P50 and P90 by default. For a P50-only forecast, set both
+``quantiles=[Q(0.5)]`` and ``stdev_method="residuals"``. The configuration raises an
+error if you combine a single quantile with ``stdev_method="quantiles"``.
 
 Model Reuse
 -----------
