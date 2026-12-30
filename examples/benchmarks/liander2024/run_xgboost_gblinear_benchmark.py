@@ -63,7 +63,6 @@ from openstef_beam.benchmarking.benchmarks.liander2024 import Liander2024Categor
 from openstef_beam.benchmarking.callbacks.strict_execution_callback import StrictExecutionCallback
 from openstef_beam.benchmarking.storage.local_storage import LocalBenchmarkStorage
 from openstef_core.types import LeadTime, Q
-from openstef_models.integrations.mlflow.mlflow_storage import MLFlowStorage
 from openstef_models.presets import (
     ForecastingWorkflowConfig,
 )
@@ -103,20 +102,8 @@ BENCHMARK_FILTER: list[Liander2024Category] | None = None
 #
 # `ForecastingWorkflowConfig` defines how OpenSTEF trains and predicts.
 # We create a shared base config and derive model-specific variants with `model_copy()`.
-#
-# Set `OPENSTEF_MLFLOW_STORAGE=true` to log experiment artifacts to MLflow.
 
 # %%
-USE_MLFLOW_STORAGE = os.environ.get("OPENSTEF_MLFLOW_STORAGE", "false").lower() == "true"
-
-if USE_MLFLOW_STORAGE:
-    storage = MLFlowStorage(
-        tracking_uri=str(OUTPUT_PATH / "mlflow_artifacts"),
-        local_artifacts_path=OUTPUT_PATH / "mlflow_tracking_artifacts",
-    )
-else:
-    storage = None
-
 common_config = ForecastingWorkflowConfig(
     model_id="common_model_",
     run_name=None,
@@ -124,7 +111,7 @@ common_config = ForecastingWorkflowConfig(
     horizons=FORECAST_HORIZONS,
     quantiles=PREDICTION_QUANTILES,
     model_reuse_enable=True,
-    mlflow_storage=storage,
+    mlflow_storage=None,
     radiation_column="shortwave_radiation",
     rolling_aggregate_features=["mean", "median", "max", "min"],
     wind_speed_column="wind_speed_80m",
