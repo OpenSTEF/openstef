@@ -556,13 +556,16 @@ class EnsembleForecastDataset(TimeSeriesDataset):
             feature_names: Index of feature names in the dataset.
 
         Returns:
-            Tuple containing a list of base forecaster names and a list of quantiles.
+            Tuple containing a list of base forecaster names and a list of quantiles,
+            both in the order in which they first appear in ``feature_names``.
 
         Raises:
             ValueError: If a column cannot be parsed or has an invalid quantile string.
         """
-        forecasters: set[str] = set()
-        quantiles: set[Quantile] = set()
+        # Keep the order of the columns. The order of a set of strings differs between Python processes,
+        # which would swap the members of a stored ensemble.
+        forecasters: list[str] = []
+        quantiles: list[Quantile] = []
 
         for feature_name in feature_names:
             parts = feature_name.split(ENSEMBLE_COLUMN_SEP, maxsplit=1)
@@ -574,10 +577,13 @@ class EnsembleForecastDataset(TimeSeriesDataset):
                 msg = f"Column has no valid quantile string: {feature_name}"
                 raise ValueError(msg)
 
-            forecasters.add(learner_part)
-            quantiles.add(Quantile.parse(quantile_part))
+            if learner_part not in forecasters:
+                forecasters.append(learner_part)
+            quantile = Quantile.parse(quantile_part)
+            if quantile not in quantiles:
+                quantiles.append(quantile)
 
-        return list(forecasters), list(quantiles)
+        return forecasters, quantiles
 
     @classmethod
     def from_forecast_datasets(
