@@ -257,6 +257,8 @@ Feature extras are additive — combine as many as you need:
      - Adds
    * - ``openstef-models[lgbm]``
      - LightGBM forecasters
+   * - ``openstef-models[mlflow]``
+     - SQLite database for storing models with MLflow
    * - ``openstef-models[tuning]``
      - Optuna hyperparameter tuning
    * - ``openstef-core[benchmark]``

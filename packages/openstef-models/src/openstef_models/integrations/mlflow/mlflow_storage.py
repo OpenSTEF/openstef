@@ -13,6 +13,7 @@ import logging
 import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from importlib.util import find_spec
 from itertools import starmap
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +26,7 @@ from mlflow.exceptions import MlflowException
 from pydantic import ConfigDict, Field, PrivateAttr
 
 from openstef_core.base_model import BaseConfig
-from openstef_core.exceptions import ModelNotFoundError, OpenSTEFVersionCompatibilityError
+from openstef_core.exceptions import MissingExtraError, ModelNotFoundError, OpenSTEFVersionCompatibilityError
 from openstef_core.mixins import HyperParams
 from openstef_core.utils.path import safe_path_join
 from openstef_core.versioning import (
@@ -66,6 +67,22 @@ def normalize_tracking_uri(uri: str, exceptions: Sequence[str] = []) -> str:
     return uri
 
 
+def _check_sqlite_dependencies(uri: str | None) -> None:
+    """Raise a clear error when a SQLite URI is used without the packages that MLflow needs for it.
+
+    Args:
+        uri: Tracking or registry URI. Other URIs than SQLite are ignored.
+
+    Raises:
+        MissingExtraError: If SQLAlchemy or Alembic is not installed.
+    """
+    if uri is None or not uri.startswith("sqlite:"):
+        return
+    for package in ("sqlalchemy", "alembic"):
+        if find_spec(package) is None:
+            raise MissingExtraError(package, "openstef-models", install_extra="mlflow")
+
+
 class MLFlowStorage(BaseConfig):
     """MLflow storage backend for managing training runs and model artifacts.
 
@@ -93,7 +110,11 @@ class MLFlowStorage(BaseConfig):
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    tracking_uri: str = Field(default="./mlflow", description="MLflow tracking server URI.")
+    tracking_uri: str = Field(
+        default="sqlite:///mlflow.db",
+        description="MLflow tracking server URI. The default is a SQLite database in the working directory, "
+        "which needs the ``openstef-models[mlflow]`` extra.",
+    )
     registry_uri: str | None = Field(default=None, description="MLflow tracking server URI.")
 
     # Excluded from model_dump(), JSON serialization, and config persistence.
@@ -144,6 +165,8 @@ class MLFlowStorage(BaseConfig):
 
         self.tracking_uri = normalize_tracking_uri(self.tracking_uri)
         self.registry_uri = normalize_tracking_uri(self.registry_uri) if self.registry_uri else None
+        for uri in (self.tracking_uri, self.registry_uri):
+            _check_sqlite_dependencies(uri)
         self._client = MlflowClient(
             tracking_uri=self.tracking_uri,
             registry_uri=self.registry_uri,

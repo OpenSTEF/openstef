@@ -10,7 +10,7 @@ import pytest
 from mlflow import MlflowClient
 from packaging.version import Version
 
-from openstef_core.exceptions import OpenSTEFVersionCompatibilityError
+from openstef_core.exceptions import MissingExtraError, OpenSTEFVersionCompatibilityError
 from openstef_core.mixins import HyperParams, Stateful
 from openstef_core.versioning import OPENSTEF_VERSION_TAG, get_runtime_openstef_version
 from openstef_models.integrations.mlflow import MLFlowStorage
@@ -343,3 +343,31 @@ def test_normalize_tracking_uri(uri: str, expected: str):
         assert "mlflow" in result
     else:
         assert result == expected
+
+
+def test_default_storage_uses_sqlite_in_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The default storage works with the installed MLflow version and writes a SQLite database."""
+    # Arrange
+    monkeypatch.chdir(tmp_path)
+
+    # Act
+    storage = MLFlowStorage()
+    storage.create_run(model_id="test")
+
+    # Assert
+    assert storage.tracking_uri == "sqlite:///mlflow.db"
+    assert (tmp_path / "mlflow.db").is_file()
+
+
+@pytest.mark.parametrize("missing", ["sqlalchemy", "alembic"])
+def test_sqlite_without_extra_names_the_extra(missing: str, monkeypatch: pytest.MonkeyPatch):
+    """Without the packages for SQLite, the error says which extra to install."""
+    # Arrange
+    monkeypatch.setattr(
+        "openstef_models.integrations.mlflow.mlflow_storage.find_spec",
+        lambda name: None if name == missing else object(),
+    )
+
+    # Act & Assert
+    with pytest.raises(MissingExtraError, match=r"openstef-models\[mlflow\]"):
+        MLFlowStorage()

@@ -293,8 +293,9 @@ class ForecastingWorkflowConfig(BaseConfig):  # PredictionJob
 
     # Callbacks
     mlflow_storage: MLFlowStorage | None = Field(
-        default_factory=MLFlowStorage,
-        description="Configuration for MLflow experiment tracking and model storage.",
+        default=None,
+        description="Configuration for MLflow experiment tracking and model storage. If None, models are not stored "
+        "and the model reuse and model selection settings have no effect.",
     )
 
     model_reuse_enable: bool = Field(

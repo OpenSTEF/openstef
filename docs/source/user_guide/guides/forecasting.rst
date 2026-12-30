@@ -142,14 +142,16 @@ Model Reuse
 
 In production, you do not always need to retrain. The :class:`~openstef_models.integrations.mlflow.mlflow_storage_callback.MLFlowStorageCallback` supports model reuse: if a recently trained model exists in storage (within ``model_reuse_max_age``, defaulting to 7 days), the workflow can skip training entirely and load the existing model for prediction.
 
-This behavior is controlled by two configuration parameters:
+Model reuse needs a place to store models. Presets do not store models by default, so set ``mlflow_storage`` to use it (see :ref:`model-storage-mlflow`). Without storage, every ``fit()`` call trains a new model.
+
+With storage configured, this behavior is controlled by two configuration parameters:
 
 - ``model_reuse_enable``: Whether to attempt loading an existing model before training (default: ``True``).
 - ``model_reuse_max_age``: Maximum age of a stored model that is still considered valid (default: 7 days).
 
 When model reuse is active and a valid model is found, the workflow raises a :class:`~openstef_core.exceptions.SkipFitting` signal internally, and the ``fit()`` call returns ``None`` instead of a new fit result.
 
-Model selection can also be enabled: when a new model is trained, its performance is compared against the existing model using a configurable metric. The old model receives a penalty factor (``model_selection_old_model_penalty``) to bias selection toward fresher models.
+Model selection (``model_selection_enable``, default: ``True``) also needs storage: when a new model is trained, its performance is compared against the existing model using a configurable metric. The old model receives a penalty factor (``model_selection_old_model_penalty``) to bias selection toward fresher models.
 
 For details on how this integrates with scheduled retraining in production, see :doc:`/user_guide/guides/deployment`.
 
