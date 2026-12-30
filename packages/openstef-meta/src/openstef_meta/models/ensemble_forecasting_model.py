@@ -38,8 +38,9 @@ logger = logging.getLogger(__name__)
 class EnsembleModelFitResult(ModelFitResult):
     """Fit result for EnsembleForecastingModel.
 
-    Extends ModelFitResult with per-forecaster details. The base class fields
-    (input_dataset, metrics_*, etc.) represent the combiner's fit results.
+    Extends ModelFitResult with per-forecaster details. ``input_dataset`` is the original
+    input data and ``metrics_full`` is the score of the whole ensemble on that data. The
+    other base class fields (input_data_*, metrics_*) represent the combiner's fit results.
     """
 
     forecaster_fit_results: dict[str, ModelFitResult] = Field(description="ModelFitResult for each base forecaster")
@@ -421,6 +422,9 @@ class EnsembleForecastingModel(BaseForecastingModel):
         input_data_val = input_data_val.pipe_pandas(target_dropna) if input_data_val else None
         input_data_test = input_data_test.pipe_pandas(target_dropna) if input_data_test else None
 
+        # Keep the data from before the split, to calculate the full metrics
+        input_data_full = input_data_train
+
         # Transform the input data to a valid forecast input and split into train/val/test
         input_data_train, input_data_val, input_data_test = self.data_splitter.split_dataset(
             data=input_data_train, data_val=input_data_val, data_test=input_data_test, target_column=self.target_column
@@ -448,6 +452,9 @@ class EnsembleForecastingModel(BaseForecastingModel):
             prediction_test = None
             metrics_test = None
 
+        prediction_full = self._predict_forecaster(input_data=input_data_full, forecaster_name=forecaster_name)
+        metrics_full = self._calculate_score(prediction=prediction_full)
+
         result = ModelFitResult(
             input_dataset=input_data_train,
             input_data_train=input_data_train,
@@ -456,7 +463,7 @@ class EnsembleForecastingModel(BaseForecastingModel):
             metrics_train=metrics_train,
             metrics_val=metrics_val,
             metrics_test=metrics_test,
-            metrics_full=metrics_train,
+            metrics_full=metrics_full,
         )
 
         return prediction_train, prediction_val, prediction_test, result
@@ -598,7 +605,8 @@ class EnsembleForecastingModel(BaseForecastingModel):
             metrics_test = None
 
         return ModelFitResult(
-            input_dataset=train_ensemble_dataset,
+            # Model selection scores the previous model on this dataset, so it must be the original input data
+            input_dataset=data,
             # ModelFitResult expects ForecastInputDataset; use first quantile as a representative slice
             input_data_train=train_ensemble_dataset.get_base_predictions_for_quantile(quantile=self.quantiles[0]),
             input_data_val=val_ensemble_dataset.get_base_predictions_for_quantile(quantile=self.quantiles[0])
@@ -610,7 +618,7 @@ class EnsembleForecastingModel(BaseForecastingModel):
             metrics_train=metrics_train,
             metrics_val=metrics_val,
             metrics_test=metrics_test,
-            metrics_full=metrics_train,
+            metrics_full=self.score(data=data),
         )
 
     def _predict_contributions_combiner(
