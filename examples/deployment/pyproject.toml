@@ -19,7 +19,7 @@ classifiers = [
 ]
 dependencies = [
   "openstef-core[benchmark]",
-  "openstef-models[xgb-cpu]",
+  "openstef-models[mlflow,xgb-cpu]",
   "pydantic-settings>=2.14,<3",
 ]
 optional-dependencies.airflow = [ "apache-airflow>=3.2,<4" ]

@@ -40,6 +40,10 @@ dependencies = [
 optional-dependencies.lgbm = [
   "lightgbm>=4.6",
 ]
+optional-dependencies.mlflow = [
+  "alembic>=1.18",
+  "sqlalchemy>=2",
+]
 optional-dependencies.tuning = [ "optuna>=4.7" ]
 optional-dependencies.xgb-cpu = [
   "xgboost>=3.2,<4; sys_platform=='darwin'",

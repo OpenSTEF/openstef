@@ -6,10 +6,10 @@ resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 conflicts = [[
@@ -4017,7 +4017,7 @@ dev = [
     { name = "openstef-foundation-models" },
     { name = "openstef-foundation-models", extra = ["cpu"], marker = "extra == 'extra-26-openstef-foundation-models-cpu' or (extra == 'extra-15-openstef-models-xgb-cpu' and extra == 'extra-15-openstef-models-xgb-gpu')" },
     { name = "openstef-meta" },
-    { name = "openstef-models", extra = ["lgbm", "tuning"] },
+    { name = "openstef-models", extra = ["lgbm", "mlflow", "tuning"] },
     { name = "openstef-models", extra = ["xgb-cpu"], marker = "extra == 'extra-15-openstef-models-xgb-cpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
     { name = "pandas-stubs" },
     { name = "poethepoet" },
@@ -4046,7 +4046,7 @@ dev-gpu = [
     { name = "openstef-foundation-models" },
     { name = "openstef-foundation-models", extra = ["gpu"], marker = "extra == 'extra-26-openstef-foundation-models-gpu' or (extra == 'extra-15-openstef-models-xgb-cpu' and extra == 'extra-15-openstef-models-xgb-gpu')" },
     { name = "openstef-meta" },
-    { name = "openstef-models", extra = ["lgbm", "tuning"] },
+    { name = "openstef-models", extra = ["lgbm", "mlflow", "tuning"] },
     { name = "openstef-models", extra = ["xgb-gpu"], marker = "extra == 'extra-15-openstef-models-xgb-gpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
     { name = "pandas-stubs" },
     { name = "poethepoet" },
@@ -4070,7 +4070,7 @@ features-cpu = [
     { name = "openstef-foundation-models" },
     { name = "openstef-foundation-models", extra = ["cpu"], marker = "extra == 'extra-26-openstef-foundation-models-cpu' or (extra == 'extra-15-openstef-models-xgb-cpu' and extra == 'extra-15-openstef-models-xgb-gpu')" },
     { name = "openstef-meta" },
-    { name = "openstef-models", extra = ["lgbm", "tuning"] },
+    { name = "openstef-models", extra = ["lgbm", "mlflow", "tuning"] },
     { name = "openstef-models", extra = ["xgb-cpu"], marker = "extra == 'extra-15-openstef-models-xgb-cpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
 ]
 features-gpu = [
@@ -4079,7 +4079,7 @@ features-gpu = [
     { name = "openstef-foundation-models" },
     { name = "openstef-foundation-models", extra = ["gpu"], marker = "extra == 'extra-26-openstef-foundation-models-gpu' or (extra == 'extra-15-openstef-models-xgb-cpu' and extra == 'extra-15-openstef-models-xgb-gpu')" },
     { name = "openstef-meta" },
-    { name = "openstef-models", extra = ["lgbm", "tuning"] },
+    { name = "openstef-models", extra = ["lgbm", "mlflow", "tuning"] },
     { name = "openstef-models", extra = ["xgb-gpu"], marker = "extra == 'extra-15-openstef-models-xgb-gpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
 ]
 lint = [
@@ -4143,7 +4143,7 @@ dev = [
     { name = "openstef-docs", editable = "docs" },
     { name = "openstef-foundation-models", extras = ["cpu"], editable = "packages/openstef-foundation-models" },
     { name = "openstef-meta", editable = "packages/openstef-meta" },
-    { name = "openstef-models", extras = ["lgbm", "tuning", "xgb-cpu"], editable = "packages/openstef-models" },
+    { name = "openstef-models", extras = ["lgbm", "mlflow", "tuning", "xgb-cpu"], editable = "packages/openstef-models" },
     { name = "pandas-stubs", specifier = ">=2.3.0.250703" },
     { name = "poethepoet", specifier = ">=0.36" },
     { name = "pypi-attestations", specifier = ">=0.0.21" },
@@ -4170,7 +4170,7 @@ dev-gpu = [
     { name = "openstef-docs", editable = "docs" },
     { name = "openstef-foundation-models", extras = ["gpu"], editable = "packages/openstef-foundation-models" },
     { name = "openstef-meta", editable = "packages/openstef-meta" },
-    { name = "openstef-models", extras = ["lgbm", "tuning", "xgb-gpu"], editable = "packages/openstef-models" },
+    { name = "openstef-models", extras = ["lgbm", "mlflow", "tuning", "xgb-gpu"], editable = "packages/openstef-models" },
     { name = "pandas-stubs", specifier = ">=2.3.0.250703" },
     { name = "poethepoet", specifier = ">=0.36" },
     { name = "pypi-attestations", specifier = ">=0.0.21" },
@@ -4190,14 +4190,14 @@ features-cpu = [
     { name = "openstef-core", extras = ["benchmark"], editable = "packages/openstef-core" },
     { name = "openstef-foundation-models", extras = ["cpu"], editable = "packages/openstef-foundation-models" },
     { name = "openstef-meta", editable = "packages/openstef-meta" },
-    { name = "openstef-models", extras = ["lgbm", "tuning", "xgb-cpu"], editable = "packages/openstef-models" },
+    { name = "openstef-models", extras = ["lgbm", "mlflow", "tuning", "xgb-cpu"], editable = "packages/openstef-models" },
 ]
 features-gpu = [
     { name = "openstef-beam", extras = ["all"], editable = "packages/openstef-beam" },
     { name = "openstef-core", extras = ["benchmark"], editable = "packages/openstef-core" },
     { name = "openstef-foundation-models", extras = ["gpu"], editable = "packages/openstef-foundation-models" },
     { name = "openstef-meta", editable = "packages/openstef-meta" },
-    { name = "openstef-models", extras = ["lgbm", "tuning", "xgb-gpu"], editable = "packages/openstef-models" },
+    { name = "openstef-models", extras = ["lgbm", "mlflow", "tuning", "xgb-gpu"], editable = "packages/openstef-models" },
 ]
 lint = [
     { name = "licensecheck", specifier = ">=2025.1" },
@@ -4296,7 +4296,7 @@ version = "0.0.0"
 source = { editable = "examples/deployment" }
 dependencies = [
     { name = "openstef-core", extra = ["benchmark"] },
-    { name = "openstef-models" },
+    { name = "openstef-models", extra = ["mlflow"] },
     { name = "openstef-models", extra = ["xgb-cpu"], marker = "extra == 'extra-15-openstef-models-xgb-cpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
     { name = "pydantic-settings" },
 ]
@@ -4320,7 +4320,7 @@ requires-dist = [
     { name = "dagster", marker = "extra == 'dagster'", specifier = ">=1.9" },
     { name = "dagster-webserver", marker = "extra == 'dagster'", specifier = ">=1.9" },
     { name = "openstef-core", extras = ["benchmark"] },
-    { name = "openstef-models", extras = ["xgb-cpu"] },
+    { name = "openstef-models", extras = ["mlflow", "xgb-cpu"] },
     { name = "pydantic-settings", specifier = ">=2.14,<3" },
 ]
 provides-extras = ["airflow", "celery", "dagster"]
@@ -4492,6 +4492,10 @@ dependencies = [
 lgbm = [
     { name = "lightgbm" },
 ]
+mlflow = [
+    { name = "alembic" },
+    { name = "sqlalchemy" },
+]
 tuning = [
     { name = "optuna" },
 ]
@@ -4505,6 +4509,7 @@ xgb-gpu = [
 
 [package.metadata]
 requires-dist = [
+    { name = "alembic", marker = "extra == 'mlflow'", specifier = ">=1.18" },
     { name = "holidays", specifier = ">=0.79" },
     { name = "lightgbm", marker = "extra == 'lgbm'", specifier = ">=4.6" },
     { name = "mlflow-skinny", specifier = ">=3,<4" },
@@ -4516,12 +4521,13 @@ requires-dist = [
     { name = "requests", specifier = ">=2.32" },
     { name = "scikit-learn", specifier = ">=1.7.1,<2" },
     { name = "scipy", specifier = ">=1.16.3,<2" },
+    { name = "sqlalchemy", marker = "extra == 'mlflow'", specifier = ">=2" },
     { name = "urllib3", specifier = ">=2.2" },
     { name = "xgboost", marker = "sys_platform == 'darwin' and extra == 'xgb-cpu'", specifier = ">=3.2,<4" },
     { name = "xgboost", marker = "extra == 'xgb-gpu'", specifier = ">=3.2,<4" },
-    { name = "xgboost-cpu", marker = "(sys_platform == 'linux' and extra == 'xgb-cpu') or (sys_platform == 'win32' and extra == 'xgb-cpu')", specifier = ">=3.2,<4" },
+    { name = "xgboost-cpu", marker = "(sys_platform == 'linux' or sys_platform == 'win32') and extra == 'xgb-cpu'", specifier = ">=3.2,<4" },
 ]
-provides-extras = ["lgbm", "tuning", "xgb-cpu", "xgb-gpu"]
+provides-extras = ["lgbm", "mlflow", "tuning", "xgb-cpu", "xgb-gpu"]
 
 [[package]]
 name = "opentelemetry-api"
@@ -7593,9 +7599,9 @@ name = "xgboost"
 version = "3.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy" },
+    { name = "numpy", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-15-openstef-models-xgb-cpu') or extra == 'extra-15-openstef-models-xgb-gpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
     { name = "nvidia-nccl-cu13", marker = "sys_platform == 'linux' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
-    { name = "scipy" },
+    { name = "scipy", marker = "(sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'extra-15-openstef-models-xgb-cpu') or extra == 'extra-15-openstef-models-xgb-gpu' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/38/a9/295320f741c5be4be996c73ee65a2a11852028c50daa7229adb0d61c330b/xgboost-3.4.1.tar.gz", hash = "sha256:6968a4c71efdfa859df0dfcad0d99211c95c28c4ffd6aecff46efff77d18026a", size = 1231819, upload-time = "2026-08-15T08:39:21.197Z" }
 wheels = [
@@ -7612,8 +7618,8 @@ name = "xgboost-cpu"
 version = "3.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy" },
-    { name = "scipy" },
+    { name = "numpy", marker = "sys_platform != 'emscripten' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
+    { name = "scipy", marker = "sys_platform != 'emscripten' or (extra == 'extra-26-openstef-foundation-models-cpu' and extra == 'extra-26-openstef-foundation-models-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/99/98/c35e165aff81e43b43411662219764abbd246adae2547d360b23194cf75f/xgboost_cpu-3.4.1.tar.gz", hash = "sha256:ee0b249eaa962837cdc4e67adfec54567bfe7386337f3c3a3ce5d68909492e81", size = 1232193, upload-time = "2026-08-15T08:38:40.845Z" }
 wheels = [

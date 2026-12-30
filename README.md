@@ -64,6 +64,7 @@ pip install openstef-core
 
 # Optional feature extras (additive)
 pip install "openstef-models[lgbm]"
+pip install "openstef-models[mlflow]"
 pip install "openstef-models[tuning]"
 pip install "openstef-beam[all]"
 ```

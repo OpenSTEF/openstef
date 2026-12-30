@@ -119,10 +119,28 @@ Common weather data sources:
 
 Any source that returns a time series compatible with your sample interval works. Your data integration layer is responsible for fetching from these (or other) sources, aligning timestamps, and assembling the dataset that OpenSTEF expects.
 
+.. _model-storage-mlflow:
+
 Model Storage with MLflow
 -------------------------
 
 OpenSTEF supports MLflow as a model registry backend through :class:`~openstef_models.integrations.mlflow.mlflow_storage_callback.MLFlowStorageCallback`. This callback hooks into the workflow lifecycle to automatically store trained models, log metrics, and retrieve previously trained models for reuse.
+
+Presets do not store models by default. To enable storage, set ``mlflow_storage`` in the preset configuration, for example with the default, a local SQLite database:
+
+.. code-block:: python
+
+   from openstef_models.integrations.mlflow import MLFlowStorage
+   from openstef_models.presets import ForecastingWorkflowConfig
+
+   config = ForecastingWorkflowConfig(
+       model_id="substation_A",
+       mlflow_storage=MLFlowStorage(),
+   )
+
+This creates ``mlflow.db`` in the working directory. SQLite needs extra packages: install them with ``pip install "openstef-models[mlflow]"``. For a shared MLflow server, use its address as ``tracking_uri``. MLflow 3.13 and later refuse a plain folder such as ``./mlflow``.
+
+If you build a workflow without a preset, add the callback yourself:
 
 .. code-block:: python
 
