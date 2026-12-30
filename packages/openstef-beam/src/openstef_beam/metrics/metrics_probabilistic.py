@@ -48,8 +48,8 @@ def crps(
         y_true: Observed values with shape (num_samples,).
         y_pred: Predicted quantiles with shape (num_samples, num_quantiles).
             Each row contains quantile predictions for the corresponding observation.
-        quantiles: Quantile levels with shape (num_quantiles,).
-            Must be sorted in ascending order and contain values in [0, 1].
+        quantiles: Quantile levels with shape (num_quantiles,), in the same order as the
+            columns of ``y_pred``. Must contain values in [0, 1].
         sample_weights: Optional weights for each sample with shape (num_samples,).
             If None, all samples are weighted equally.
         method: Quantile weighting scheme to use. "interval" (default) weights each
@@ -117,8 +117,8 @@ def rcrps(
     Args:
         y_true: Observed values with shape (num_samples,).
         y_pred: Predicted quantiles with shape (num_samples, num_quantiles).
-        quantiles: Quantile levels with shape (num_quantiles,). Must be sorted
-            in ascending order and contain values in [0, 1].
+        quantiles: Quantile levels with shape (num_quantiles,), in the same order as the
+            columns of ``y_pred``. Must contain values in [0, 1].
         lower_quantile: Lower quantile for range calculation. Must be in [0, 1].
         upper_quantile: Upper quantile for range calculation. Must be in [0, 1]
             and greater than lower_quantile.
@@ -172,8 +172,8 @@ def crpss(
         y_true: Observed values with shape (num_samples,).
         y_pred: Predicted quantiles with shape (num_samples, num_quantiles).
         y_reference: Reference predictions with shape (num_samples, num_quantiles).
-        quantiles: Quantile levels with shape (num_quantiles,). Must be sorted
-            in ascending order and contain values in [0, 1].
+        quantiles: Quantile levels with shape (num_quantiles,), in the same order as the
+            columns of ``y_pred``. Must contain values in [0, 1].
         sample_weights: Optional weights for each sample with shape (num_samples,).
         method: Quantile weighting scheme to use, either "interval" (default) or "uniform".
 

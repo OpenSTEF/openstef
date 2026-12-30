@@ -87,12 +87,12 @@ def represented_interval_weights(
     its interval.
 
     Args:
-        quantiles: Quantile levels with shape (num_quantiles,). Must be sorted in
-            ascending order and contain values in (0, 1).
+        quantiles: Quantile levels with shape (num_quantiles,), in any order. Must
+            contain values in (0, 1).
 
     Returns:
-        The interval weights with shape (num_quantiles,). Weights are non-negative
-        and sum to 1.
+        The interval weights with shape (num_quantiles,), in the same order as
+        ``quantiles``. Weights are non-negative and sum to 1.
 
     Example:
         Unevenly spaced quantiles get different weights
@@ -104,12 +104,19 @@ def represented_interval_weights(
     """
     q = np.asarray(quantiles, dtype=float).reshape(-1)
 
+    # Neighbouring quantiles share a boundary, so calculate the weights in ascending order.
+    order = np.argsort(q, kind="stable")
+    q_sorted = q[order]
+
     boundaries = np.empty(len(q) + 1, dtype=float)
     boundaries[0] = 0.0
     boundaries[-1] = 1.0
-    boundaries[1:-1] = 0.5 * (q[:-1] + q[1:])
+    boundaries[1:-1] = 0.5 * (q_sorted[:-1] + q_sorted[1:])
 
-    return np.diff(boundaries)
+    # Return the weights in the order in which the quantiles were given.
+    weights = np.empty(len(q), dtype=float)
+    weights[order] = np.diff(boundaries)
+    return weights
 
 
 def weighted_mean_error(

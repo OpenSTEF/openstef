@@ -81,6 +81,22 @@ def test_crps(
     assert np.isclose(result, expected, rtol=1e-8), f"Expected {expected} but got {result}"
 
 
+@pytest.mark.parametrize("method", ["interval", "uniform"])
+def test_crps_does_not_depend_on_quantile_order(method: QuantileWeightingMethod) -> None:
+    # Arrange
+    y_true = np.array([5.0, 12.0])
+    y_pred = np.array([[0.0, 5.0, 10.0], [2.0, 6.0, 9.0]])
+    quantiles = [Q(0.1), Q(0.5), Q(0.9)]
+    order = [1, 0, 2]  # P50, P10, P90
+
+    # Act
+    ascending = crps(y_true, y_pred, quantiles, method=method)
+    reordered = crps(y_true, y_pred[:, order], [quantiles[i] for i in order], method=method)
+
+    # Assert
+    assert np.isclose(reordered, ascending)
+
+
 # rCRPS Test Cases
 @pytest.mark.parametrize(
     ("y_true", "y_pred", "quantiles", "lower_q", "upper_q", "sample_weights", "expected"),
