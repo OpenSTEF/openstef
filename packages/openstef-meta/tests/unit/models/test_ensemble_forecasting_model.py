@@ -117,6 +117,21 @@ def test_forecasting_model__fit(sample_timeseries_dataset: TimeSeriesDataset, mo
     assert result is not None
 
 
+def test_forecasting_model__fit__result_covers_original_input_data(
+    sample_timeseries_dataset: TimeSeriesDataset, model: EnsembleForecastingModel
+):
+    """Test that the fit result has the original data, and full metrics on all of it instead of the training part."""
+    # Act
+    result = model.fit(data=sample_timeseries_dataset)
+
+    # Assert
+    assert_timeseries_equal(result.input_dataset, sample_timeseries_dataset)
+    assert result.metrics_full.metrics == model.score(data=sample_timeseries_dataset).metrics
+    assert result.metrics_full.metrics != result.metrics_train.metrics
+    for forecaster_result in result.forecaster_fit_results.values():
+        assert forecaster_result.metrics_full.metrics != forecaster_result.metrics_train.metrics
+
+
 def test_forecasting_model__predict(sample_timeseries_dataset: TimeSeriesDataset, model: EnsembleForecastingModel):
     """Test that predict correctly orchestrates preprocessing and forecaster calls."""
     # Arrange

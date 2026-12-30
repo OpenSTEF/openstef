@@ -15,7 +15,7 @@ from pydantic import Field, PrivateAttr
 
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_core.datasets.validated_datasets import EnsembleForecastDataset, ForecastDataset, ForecastInputDataset
-from openstef_core.exceptions import SkipFitting
+from openstef_core.exceptions import MissingColumnsError, SkipFitting
 from openstef_core.mixins.predictor import HyperParams
 from openstef_core.types import LeadTime, Q
 from openstef_meta.models.ensemble_forecasting_model import EnsembleForecastingModel, EnsembleModelFitResult
@@ -67,6 +67,22 @@ class SimpleTestForecaster(Forecaster):
             raise RuntimeError("Model not fitted")
         forecast_data = pd.DataFrame(
             {quantile.format(): [self._median_value] * len(data.index) for quantile in self.quantiles},
+            index=data.index,
+        )
+        return ForecastDataset(forecast_data, data.sample_interval, data.forecast_start)
+
+
+class FeatureTestForecaster(SimpleTestForecaster):
+    """Forecaster for testing that needs the ``value`` feature, like a real model needs its weather features."""
+
+    bias: float = 0.0
+
+    @override
+    def predict(self, data: ForecastInputDataset) -> ForecastDataset:
+        if "value" not in data.feature_names:
+            raise MissingColumnsError(["value"])
+        forecast_data = pd.DataFrame(
+            {quantile.format(): data.data["value"] + self.bias for quantile in self.quantiles},
             index=data.index,
         )
         return ForecastDataset(forecast_data, data.sample_interval, data.forecast_start)
@@ -320,3 +336,45 @@ def test_model_selection__keeps_better_ensemble_model(
 
     with pytest.raises(SkipFitting, match="New model did not improve"):
         callback.on_fit_end(context=worse_context, result=worse_result)
+
+
+@pytest.mark.parametrize(
+    ("old_bias", "new_bias", "keeps_old_model"),
+    [
+        pytest.param(0.0, 20.0, True, id="new_model_is_worse"),
+        pytest.param(20.0, 0.0, False, id="new_model_is_better"),
+    ],
+)
+def test_model_selection__compares_ensembles_that_need_input_features(
+    storage: MLFlowStorage, old_bias: float, new_bias: float, keeps_old_model: bool
+):
+    """Test that the old ensemble is scored on the original input data, including its features."""
+
+    # Arrange
+    def create_workflow(bias: float) -> CustomForecastingWorkflow:
+        horizons = [LeadTime(timedelta(hours=1))]
+        quantiles = [Q(0.5)]
+        model = EnsembleForecastingModel(
+            forecasters={
+                name: FeatureTestForecaster(horizons=horizons, quantiles=quantiles, bias=bias)
+                for name in ("model_a", "model_b")
+            },
+            combiner=SimpleTestCombiner(horizons=horizons, quantiles=quantiles),
+        )
+        callback = MLFlowStorageCallback(storage=storage, model_reuse_enable=False)
+        return CustomForecastingWorkflow(model_id="test_ensemble", model=model, callbacks=[callback])
+
+    load = [100.0, 110.0, 120.0, 105.0, 95.0, 115.0, 125.0, 130.0] * 6
+    dataset = TimeSeriesDataset(
+        data=pd.DataFrame({"load": load, "value": load}, index=pd.date_range("2025-01-01", periods=48, freq="h")),
+        sample_interval=timedelta(hours=1),
+    )
+    create_workflow(old_bias).fit(dataset)
+
+    # Act
+    result = create_workflow(new_bias).fit(dataset)
+
+    # Assert - fit returns None when the old model is kept
+    assert (result is None) == keeps_old_model
+    expected_runs = 1 if keeps_old_model else 2
+    assert len(storage.search_latest_runs(model_id="test_ensemble", limit=10)) == expected_runs
