@@ -20,6 +20,9 @@ from openstef_core.types import Q
         pytest.param([0.05, 0.1, 0.5, 0.9, 0.95], [0.075, 0.225, 0.4, 0.225, 0.075], id="unequal_spacing"),
         # Equally spaced quantiles: each quantile represents the same probability interval of 0.2.
         pytest.param([0.1, 0.3, 0.5, 0.7, 0.9], [0.2, 0.2, 0.2, 0.2, 0.2], id="equal_spacing"),
+        # Unsorted quantiles: every quantile keeps the weight that it has in ascending order.
+        pytest.param([0.5, 0.1, 0.9], [0.4, 0.3, 0.3], id="unsorted_three"),
+        pytest.param([0.5, 0.05, 0.95, 0.1, 0.9], [0.4, 0.075, 0.075, 0.225, 0.225], id="unsorted_unequal_spacing"),
     ],
 )
 def test_represented_interval_weights(quantiles: Sequence[float], expected: Sequence[float]) -> None:
