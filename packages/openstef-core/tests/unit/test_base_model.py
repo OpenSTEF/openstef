@@ -4,9 +4,10 @@
 
 from pathlib import Path
 
+import pytest
 import yaml
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from openstef_core.base_model import BaseConfig, read_yaml_config, write_yaml_config
 
@@ -14,6 +15,10 @@ from openstef_core.base_model import BaseConfig, read_yaml_config, write_yaml_co
 class SampleConfig(BaseConfig):
     foo: int
     bar: str
+
+
+class AliasConfig(BaseConfig):
+    learning_rate: float = Field(default=0.3, alias="eta")
 
 
 class PydanticConfig(PydanticBaseModel):
@@ -93,3 +98,27 @@ def test_roundtrip(tmp_path: Path):
     loaded = SampleConfig.read_yaml(path)
     # Assert
     assert loaded == original
+
+
+@pytest.mark.parametrize("name", ["learning_rate", "eta"])
+def test_field_with_alias_accepts_both_names(name: str):
+    """A field is not silently ignored under its own name when it also has an alias."""
+    # Act
+    config = AliasConfig.model_validate({name: 0.01})
+
+    # Assert
+    assert config.learning_rate == 0.01
+
+
+def test_yaml_round_trip_keeps_field_with_alias(tmp_path: Path):
+    """`write_yaml` writes the field name, so `read_yaml` must accept it."""
+    # Arrange
+    config = AliasConfig(eta=0.01)
+    path = tmp_path / "config.yaml"
+
+    # Act
+    config.write_yaml(path)
+    result = AliasConfig.read_yaml(path)
+
+    # Assert
+    assert result == config
