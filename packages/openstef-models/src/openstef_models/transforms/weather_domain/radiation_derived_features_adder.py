@@ -34,6 +34,10 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
     - ``dni``: Direct Normal Irradiance (DNI) in W/m².
     - ``gti``: Global Tilted Irradiance (GTI) in W/m² on a tilted surface.
 
+    Both need the radiation split into a direct and a diffuse part. This split is estimated from the radiation itself
+    with the Erbs model, so an overcast sky gives mostly diffuse radiation. Together, both parts always add up to the
+    input radiation.
+
     Note:
         The input radiation data must be in W/m² units.
 
@@ -136,15 +140,21 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
 
         clearsky_radiation: pd.DataFrame = cast("pd.DataFrame", location.get_clearsky(data.index))
 
+        zenith = solar_position["apparent_zenith"]
+
+        # The diffuse part depends on the clouds, so estimate it from the radiation and not from a clear sky
+        erbs_dhi = pvlib.irradiance.erbs(ghi=ghi, zenith=zenith, datetime_or_doy=data.index)["dhi"]
         dni = cast(
             pd.Series,
             pvlib.irradiance.dni(
                 ghi=ghi,
-                dhi=clearsky_radiation["dhi"],
-                zenith=solar_position["apparent_zenith"],
+                dhi=erbs_dhi,
+                zenith=zenith,
                 dni_clear=clearsky_radiation["dni"],
             ),
         ).fillna(0.0)
+        # DNI is limited when the sun is low. Count everything that is not direct as diffuse, so no radiation is lost
+        dhi = ghi - dni * pvlib.tools.cosd(zenith)
 
         result = data.data.copy(deep=False)
         if "dni" in self.included_features:
@@ -154,11 +164,11 @@ class RadiationDerivedFeaturesAdder(BaseConfig, TimeSeriesTransform):
             result["gti"] = pvlib.irradiance.get_total_irradiance(
                 surface_tilt=self.surface_tilt,
                 surface_azimuth=self.surface_azimuth,
-                solar_zenith=solar_position["apparent_zenith"],
+                solar_zenith=zenith,
                 solar_azimuth=solar_position["azimuth"],
                 dni=dni,
                 ghi=ghi,
-                dhi=clearsky_radiation["dhi"],
+                dhi=dhi,
             )["poa_global"]
 
         return data.copy_with(result)

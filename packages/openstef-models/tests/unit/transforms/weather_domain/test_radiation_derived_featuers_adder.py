@@ -341,3 +341,46 @@ def test_pvlib_integration_surface_orientations():
     # Both should produce valid results (exact values depend on sun position)
     assert len(south_result.data["gti"]) == 2
     assert len(east_result.data["gti"]) == 2
+
+
+def test_transform__no_radiation_gives_no_gti():
+    """Test that a panel receives nothing when there is no radiation, also when the sun is high."""
+    # Arrange
+    data = pd.DataFrame(
+        {"radiation": [0.0, 0.0, 0.0]},
+        index=pd.date_range("2025-06-21 12:00", periods=3, freq="1h", tz="Europe/Amsterdam"),
+    )
+    dataset = TimeSeriesDataset(data, timedelta(hours=1))
+    transform = RadiationDerivedFeaturesAdder(coordinate=Coordinate(latitude=Latitude(52.0), longitude=Longitude(5.0)))
+
+    # Act
+    result = transform.transform(dataset)
+
+    # Assert
+    assert result.data["dni"].tolist() == [0.0, 0.0, 0.0]
+    assert result.data["gti"].tolist() == [0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    "radiation",
+    [
+        pytest.param(50.0, id="overcast"),
+        pytest.param(300.0, id="cloudy"),
+        pytest.param(800.0, id="sunny"),
+    ],
+)
+def test_transform__horizontal_surface_receives_the_input_radiation(radiation: float):
+    """Test that the direct and diffuse part add up to the input radiation, from night to noon and back."""
+    # Arrange
+    index = pd.date_range("2025-06-21 00:00", periods=96, freq="15min", tz="Europe/Amsterdam")
+    dataset = TimeSeriesDataset(pd.DataFrame({"radiation": radiation}, index=index), timedelta(minutes=15))
+    transform = RadiationDerivedFeaturesAdder(
+        coordinate=Coordinate(latitude=Latitude(52.0), longitude=Longitude(5.0)),
+        surface_tilt=0.0,
+    )
+
+    # Act
+    result = transform.transform(dataset)
+
+    # Assert
+    pd.testing.assert_series_equal(result.data["gti"], result.data["radiation"], check_names=False)
