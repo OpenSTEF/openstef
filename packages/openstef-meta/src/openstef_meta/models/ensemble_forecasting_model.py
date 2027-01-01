@@ -12,7 +12,7 @@ Orchestrates parallel base forecasters whose predictions are aggregated by a
 import logging
 from datetime import datetime
 from functools import partial
-from typing import Self, cast, override
+from typing import Self, override
 
 import pandas as pd
 from pydantic import Field, PrivateAttr, model_validator
@@ -338,9 +338,11 @@ class EnsembleForecastingModel(BaseForecastingModel):
         predictions_test: dict[str, ForecastDataset | None] = {}
         results: dict[str, ModelFitResult] = {}
 
-        # Fit the feature engineering transforms
+        # Fit the feature engineering transforms, and apply them once for all forecasters
         self.preprocessing.fit(data=data)
         data_transformed = self.preprocessing.transform(data=data)
+        data_val_transformed = self.preprocessing.transform(data=data_val) if data_val else None
+        data_test_transformed = self.preprocessing.transform(data=data_test) if data_test else None
         # Fit per-forecaster transforms on the common-preprocessed output (not raw data)
         for name in self.model_specific_preprocessing:
             self.model_specific_preprocessing[name].fit(data=data_transformed)
@@ -355,6 +357,9 @@ class EnsembleForecastingModel(BaseForecastingModel):
                     data_val=data_val,
                     data_test=data_test,
                     forecaster_name=name,
+                    preprocessed=data_transformed,
+                    preprocessed_val=data_val_transformed,
+                    preprocessed_test=data_test_transformed,
                 )
             )
 
@@ -387,6 +392,10 @@ class EnsembleForecastingModel(BaseForecastingModel):
         data_val: TimeSeriesDataset | None = None,
         data_test: TimeSeriesDataset | None = None,
         forecaster_name: str = "",
+        *,
+        preprocessed: TimeSeriesDataset | None = None,
+        preprocessed_val: TimeSeriesDataset | None = None,
+        preprocessed_test: TimeSeriesDataset | None = None,
     ) -> tuple[
         ForecastDataset,
         ForecastDataset | None,
@@ -400,6 +409,9 @@ class EnsembleForecastingModel(BaseForecastingModel):
             data_val: Optional validation data.
             data_test: Optional test data.
             forecaster_name: Name of the forecaster to train.
+            preprocessed: Result of the common preprocessing of ``data``, when it is known already.
+            preprocessed_val: The same for ``data_val``.
+            preprocessed_test: The same for ``data_test``.
 
         Returns:
             ForecastDataset containing the trained forecaster's predictions.
@@ -408,13 +420,10 @@ class EnsembleForecastingModel(BaseForecastingModel):
         validate_horizons_present(data, forecaster.horizons)
 
         # Transform and split input data
-        input_data_train = self.prepare_forecaster_input(data=data, forecaster_name=forecaster_name)
-        input_data_val = (
-            self.prepare_forecaster_input(data=data_val, forecaster_name=forecaster_name) if data_val else None
-        )
-        input_data_test = (
-            self.prepare_forecaster_input(data=data_test, forecaster_name=forecaster_name) if data_test else None
-        )
+        prepare = partial(self.prepare_forecaster_input, forecaster_name=forecaster_name)
+        input_data_train = prepare(data=data, preprocessed=preprocessed)
+        input_data_val = prepare(data=data_val, preprocessed=preprocessed_val) if data_val else None
+        input_data_test = prepare(data=data_test, preprocessed=preprocessed_test) if data_test else None
 
         # Drop target column nan's from training data. One can not train on missing targets.
         target_dropna = partial(pd.DataFrame.dropna, subset=[self.target_column])
@@ -483,9 +492,13 @@ class EnsembleForecastingModel(BaseForecastingModel):
         forecast_start: datetime | None = None,
     ) -> EnsembleForecastDataset:
         predictions: dict[str, ForecastDataset] = {}
+        # The common preprocessing is the same for all forecasters, so apply it once
+        preprocessed = self.preprocessing.transform(data=data)
         for name in self.forecasters:
             logger.debug("Generating predictions for forecaster '%s'.", name)
-            input_data = self.prepare_forecaster_input(data=data, forecast_start=forecast_start, forecaster_name=name)
+            input_data = self.prepare_forecaster_input(
+                data=data, forecast_start=forecast_start, forecaster_name=name, preprocessed=preprocessed
+            )
             predictions[name] = self._predict_forecaster(
                 input_data=input_data,
                 forecaster_name=name,
@@ -498,47 +511,33 @@ class EnsembleForecastingModel(BaseForecastingModel):
         data: TimeSeriesDataset,
         forecaster_name: str = "",
         forecast_start: datetime | None = None,
+        preprocessed: TimeSeriesDataset | None = None,
     ) -> ForecastInputDataset:
         """Prepare input data for a specific base forecaster.
 
         Applies common preprocessing, then model-specific preprocessing, restores
-        the target column, and trims history via the shared base ``prepare_input``.
+        the target column, and trims history in the same way as ``prepare_input``.
 
         Args:
             data: Raw time series dataset.
             forecaster_name: Which forecaster to prepare data for.
             forecast_start: Optional forecast start time override.
+            preprocessed: Result of the common preprocessing of ``data``. Computed here when not given, so pass it
+                when preparing the same data for several forecasters.
 
         Returns:
             Processed forecast input dataset ready for the named forecaster.
         """
         logger.debug("Preparing input data for forecaster '%s'.", forecaster_name)
+        if preprocessed is None:
+            preprocessed = self.preprocessing.transform(data=data)
+
         # Apply model-specific preprocessing on top of the common pipeline
         if forecaster_name in self.model_specific_preprocessing:
             logger.debug("Applying model-specific preprocessing for forecaster '%s'.", forecaster_name)
-            preprocessed = self.preprocessing.transform(data=data)
             preprocessed = self.model_specific_preprocessing[forecaster_name].transform(data=preprocessed)
-            preprocessed = restore_target(dataset=preprocessed, original_dataset=data, target_column=self.target_column)
-            # Apply cutoff and create ForecastInputDataset
-            input_data_start = cast("pd.Series[pd.Timestamp]", preprocessed.index).min().to_pydatetime()
-            input_data_cutoff = input_data_start + self.cutoff_history
-            if forecast_start is not None and forecast_start < input_data_cutoff:
-                input_data_cutoff = forecast_start
-                self._logger.warning(
-                    "Forecast start %s is before input data start + cutoff history %s. Using forecast start as cutoff.",
-                    forecast_start,
-                    input_data_cutoff,
-                )
-            preprocessed = preprocessed.filter_by_range(start=input_data_cutoff)
 
-            return ForecastInputDataset.from_timeseries(
-                dataset=preprocessed,
-                target_column=self.target_column,
-                forecast_start=forecast_start,
-            )
-
-        # No model-specific preprocessing — delegate entirely to shared base method
-        return self.prepare_input(data=data, forecast_start=forecast_start)
+        return self._to_forecast_input(preprocessed=preprocessed, data=data, forecast_start=forecast_start)
 
     def _predict_transform_combiner(
         self, ensemble_dataset: EnsembleForecastDataset, original_data: TimeSeriesDataset

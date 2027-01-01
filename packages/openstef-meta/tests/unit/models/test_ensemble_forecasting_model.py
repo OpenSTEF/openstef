@@ -16,6 +16,7 @@ from openstef_core.exceptions import NotFittedError
 from openstef_core.mixins.predictor import HyperParams
 from openstef_core.mixins.transform import TransformPipeline
 from openstef_core.testing import assert_timeseries_equal, create_synthetic_forecasting_dataset
+from openstef_core.transforms import TimeSeriesTransform
 from openstef_core.types import LeadTime, Q
 from openstef_meta.models.ensemble_forecasting_model import EnsembleForecastingModel
 from openstef_meta.models.forecast_combiners.forecast_combiner import ForecastCombiner
@@ -82,6 +83,22 @@ class SimpleCombiner(ForecastCombiner):
         additional_features: ForecastInputDataset | None = None,
     ) -> TimeSeriesDataset:
         return TimeSeriesDataset(pd.DataFrame(index=data.data.index), data.sample_interval)
+
+
+class CountingTransform(TimeSeriesTransform):
+    """Adds a feature, and counts how often it is applied."""
+
+    def __init__(self) -> None:
+        self.n_transforms = 0
+
+    @override
+    def features_added(self) -> list[str]:
+        return ["extra"]
+
+    @override
+    def transform(self, data: TimeSeriesDataset) -> TimeSeriesDataset:
+        self.n_transforms += 1
+        return data.pipe_pandas(lambda df: df.assign(extra=1.0))
 
 
 @pytest.fixture
@@ -174,6 +191,26 @@ def test_predict_with_contributions_matches_separate_calls(
 
     pd.testing.assert_frame_equal(forecast_combined.data, forecast_separate.data)
     pd.testing.assert_frame_equal(contributions_combined.data, contributions_separate.data)
+
+
+def test_forecasting_model__applies_common_preprocessing_once(
+    sample_timeseries_dataset: TimeSeriesDataset, model: EnsembleForecastingModel
+) -> None:
+    """Test that the forecasters share the common preprocessing, instead of repeating it."""
+    # Arrange
+    transform = CountingTransform()
+    model = model.model_copy(update={"preprocessing": TransformPipeline(transforms=[transform])})
+
+    # Act
+    model.fit(data=sample_timeseries_dataset)
+    n_transforms_fit = transform.n_transforms
+    model.predict(data=sample_timeseries_dataset)
+    n_transforms_predict = transform.n_transforms - n_transforms_fit
+
+    # Assert
+    # Once to fit the pipeline itself, once for the input of both forecasters, and once to score the whole ensemble
+    assert n_transforms_fit == 3
+    assert n_transforms_predict == 1
 
 
 def test_forecasting_model__score__returns_metrics(
