@@ -27,11 +27,17 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
 
     Computes rolling aggregate statistics (e.g., mean, median, min, max)
     over a specified rolling window and adds these as new features to the dataset.
-    It is useful for capturing recent trends and patterns in the data. Handles
-    missing target data during inference via a fallback strategy:
+    It is useful for capturing recent trends and patterns in the data.
 
-    1. Forward-fill from last computed aggregate
-    2. Use last valid aggregate from training
+    The window ends one forecast horizon before each row, so a row only contains values
+    that are known when its forecast is made (prevents data leakage).
+
+    Handles missing values via a fallback strategy:
+
+    1. Forward-fill from the last known aggregate
+    2. Use the last valid aggregate from training if there is no known aggregate at all
+
+    The first rows of a dataset stay empty, because nothing was known yet.
 
     Example:
         >>> import pandas as pd
@@ -51,7 +57,7 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
         ...     feature='load',
         ...     rolling_window_size=timedelta(hours=2),
         ...     aggregation_functions=["mean", "max"],
-        ...     horizons=[LeadTime.from_string("PT36H")],
+        ...     horizons=[LeadTime.from_string("PT1H")],
         ... )
         >>> transform.fit(dataset)
         >>> transformed_dataset = transform.transform(dataset)
@@ -59,9 +65,9 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
         >>> print(result.round(1).head(3))
                              rolling_mean_load_PT2H  rolling_max_load_PT2H
         timestamp
-        2025-01-01 00:00:00                   100.0                  100.0
-        2025-01-01 01:00:00                   110.0                  120.0
-        2025-01-01 02:00:00                   115.0                  120.0
+        2025-01-01 00:00:00                     NaN                    NaN
+        2025-01-01 01:00:00                   100.0                  100.0
+        2025-01-01 02:00:00                   110.0                  120.0
     """
 
     feature: str = Field(description="Feature to compute rolling aggregates for.")
@@ -139,18 +145,20 @@ class RollingAggregatesAdder(BaseConfig, TimeSeriesTransform):
 
     def _compute_and_apply_fallback(self, df: pd.DataFrame) -> pd.DataFrame:
         rolling_df = self._compute_rolling_aggregates(df[self.feature])
-        rolling_df = rolling_df.reindex(df.index).ffill()
+        # Move each aggregate one horizon later, so a row only contains load that is known when its forecast is made
+        rolling_df = rolling_df.shift(freq=self.horizons[0].value).reindex(df.index, method="ffill")
 
         # Rename columns and apply last valid fallback
         column_mapping = {func: self._make_column_name(func) for func in self.aggregation_functions}
         rolling_df = rolling_df.rename(columns=column_mapping)
 
         for col in column_mapping.values():
+            if not rolling_df[col].isna().all():
+                continue  # Only the first rows are empty, and filling those would use later data
             if col in self._last_valid_aggregates:
-                rolling_df[col] = rolling_df[col].fillna(self._last_valid_aggregates[col])
-
-            if rolling_df[col].isna().any():
-                self._logger.warning("Column '%s' has NaN values after fallback.", col)
+                rolling_df[col] = self._last_valid_aggregates[col]
+            else:
+                self._logger.warning("Column '%s' has no values after fallback.", col)
 
         return pd.concat([df, rolling_df], axis=1)
 
