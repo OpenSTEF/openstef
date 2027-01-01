@@ -394,16 +394,13 @@ class MLFlowStorageCallback(BaseConfig, ForecastingCallback):
             quantile,
         )
 
-        # Penalty biases selection towards newer models:
-        #   higher_is_better: lower the bar by dividing old metric by penalty
-        #   lower_is_better:  raise the bar by multiplying old metric by penalty
-        match direction:
-            case "higher_is_better" if new_metric >= old_metric / self.model_selection_old_model_penalty:
-                return True
-            case "lower_is_better" if new_metric <= old_metric * self.model_selection_old_model_penalty:
-                return True
-            case _:
-                return False
+        # Penalty biases selection towards newer models: a new model may score slightly worse than the old one.
+        # The margin uses the absolute value, because metrics such as R2 can be negative. For positive metrics, this is
+        # the same as old_metric / penalty (higher_is_better) or old_metric * penalty (lower_is_better).
+        penalty = self.model_selection_old_model_penalty
+        if direction == "higher_is_better":
+            return new_metric >= old_metric - abs(old_metric) * (1 - 1 / penalty)
+        return new_metric <= old_metric + abs(old_metric) * (penalty - 1)
 
 
 __all__ = [

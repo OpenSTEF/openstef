@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, override
 
 import pandas as pd
@@ -13,6 +13,7 @@ import pytest
 from packaging.version import Version
 from pydantic import PrivateAttr
 
+from openstef_beam.evaluation import SubsetMetric
 from openstef_core.datasets import TimeSeriesDataset
 from openstef_core.datasets.validated_datasets import ForecastDataset, ForecastInputDataset
 from openstef_core.exceptions import ModelNotFoundError, OpenSTEFVersionCompatibilityError, SkipFitting
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mlflow.entities import Run
+
+    from openstef_beam.evaluation.metric_providers import MetricDirection
 
 
 class SimpleTestForecaster(Forecaster):
@@ -359,6 +362,46 @@ def test_mlflow_storage_callback__model_selection__keeps_better_model(
     # Act & Assert - Should raise SkipFitting because new model is worse
     with pytest.raises(SkipFitting, match="New model did not improve"):
         callback.on_fit_end(context=worse_context, result=worse_result)
+
+
+@pytest.mark.parametrize(
+    ("metric_name", "direction", "old_metric", "new_metric", "expected"),
+    [
+        pytest.param("R2", "higher_is_better", 0.8, 0.7, True, id="positive_slightly_worse"),
+        pytest.param("R2", "higher_is_better", 0.8, 0.6, False, id="positive_much_worse"),
+        pytest.param("R2", "higher_is_better", -0.5, -0.45, True, id="negative_better"),
+        pytest.param("R2", "higher_is_better", -0.5, -0.5, True, id="negative_equal"),
+        pytest.param("R2", "higher_is_better", -0.5, -0.55, True, id="negative_slightly_worse"),
+        pytest.param("R2", "higher_is_better", -0.5, -0.7, False, id="negative_much_worse"),
+        pytest.param("rMAE", "lower_is_better", 0.5, 0.55, True, id="error_slightly_worse"),
+        pytest.param("rMAE", "lower_is_better", 0.5, 0.65, False, id="error_much_worse"),
+    ],
+)
+def test_mlflow_storage_callback__model_selection__penalty_favors_new_model(
+    storage: MLFlowStorage,
+    metric_name: str,
+    direction: MetricDirection,
+    old_metric: float,
+    new_metric: float,
+    expected: bool,
+):
+    """Test that a new model may score slightly worse than the old one, also when scores are negative."""
+    # Arrange
+    callback = MLFlowStorageCallback(
+        storage=storage,
+        model_selection_metric=(Q(0.5), metric_name, direction),
+        model_selection_old_model_penalty=1.2,
+    )
+    old_metrics, new_metrics = (
+        SubsetMetric(window="global", timestamp=datetime.now(UTC), metrics={Q(0.5): {metric_name: value}})
+        for value in (old_metric, new_metric)
+    )
+
+    # Act
+    result = callback._check_is_new_model_better(old_metrics=old_metrics, new_metrics=new_metrics)
+
+    # Assert
+    assert result == expected
 
 
 def test_mlflow_storage_callback__model_selection__skips_on_tag_change(
