@@ -105,3 +105,30 @@ def test_preprocessing(
             check_index_type=False,
             check_column_type=False,
         )
+
+
+def test_prepare_forecaster_input__shared_preprocessing_gives_same_input(
+    sample_timeseries_dataset: TimeSeriesDataset, config: EnsembleForecastingWorkflowConfig
+) -> None:
+    """Test that forecasters can share preprocessed data: same input as on their own, and no changes to the data."""
+    # Arrange
+    config = config.model_copy(update={"base_models": ["lgbm", "gblinear", "xgboost", "lgbm_linear"]})
+    model = cast(EnsembleForecastingModel, create_ensemble_forecasting_workflow(config=config).model)
+    model.fit(data=sample_timeseries_dataset)
+    expected = {
+        name: model.prepare_forecaster_input(sample_timeseries_dataset, forecaster_name=name)
+        for name in model.forecasters
+    }
+    shared = model.preprocessing.transform(sample_timeseries_dataset)
+    shared_before = shared.data.copy(deep=True)
+
+    # Act
+    actual = {
+        name: model.prepare_forecaster_input(sample_timeseries_dataset, forecaster_name=name, preprocessed=shared)
+        for name in model.forecasters
+    }
+
+    # Assert
+    for name in model.forecasters:
+        pd.testing.assert_frame_equal(actual[name].data, expected[name].data)
+    pd.testing.assert_frame_equal(shared.data, shared_before)

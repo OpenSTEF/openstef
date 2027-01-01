@@ -266,8 +266,18 @@ class BaseForecastingModel(BaseModel, Predictor[TimeSeriesDataset, ForecastDatas
         Returns:
             Processed forecast input dataset ready for model prediction.
         """
-        input_data = self.preprocessing.transform(data=data)
-        input_data = restore_target(dataset=input_data, original_dataset=data, target_column=self.target_column)
+        return self._to_forecast_input(
+            preprocessed=self.preprocessing.transform(data=data), data=data, forecast_start=forecast_start
+        )
+
+    def _to_forecast_input(
+        self,
+        preprocessed: TimeSeriesDataset,
+        data: TimeSeriesDataset,
+        forecast_start: datetime | None = None,
+    ) -> ForecastInputDataset:
+        # Restores the target column in preprocessed data and filters out the incomplete history at its start.
+        input_data = restore_target(dataset=preprocessed, original_dataset=data, target_column=self.target_column)
 
         input_data_start = cast("pd.Series[pd.Timestamp]", input_data.index).min().to_pydatetime()
         input_data_cutoff = input_data_start + self.cutoff_history
