@@ -90,15 +90,17 @@ WeightsCombiner
 
 .. mermaid:: /diagrams/user_guide/concepts/metalearning_diagram_2.mmd
 
-The ``WeightsCombiner`` frames combination as a classification problem: "which forecaster will be closest to the true value at this timestep?" A classifier (default: LightGBM) is trained per quantile. At prediction time, ``predict_proba`` returns soft probabilities that serve as weights:
+The ``WeightsCombiner`` frames combination as a classification problem: "which forecaster will be closest to the true value at this timestep?" A classifier (default: LightGBM) is trained per quantile. In training, every timestep counts by the difference in pinball loss between the forecasters, so by how much the choice matters. At prediction time, ``predict_proba`` returns soft probabilities that serve as weights:
 
 .. math::
 
    \hat{y} = \sum_{i=1}^{N} w_i \, \hat{y}_i
 
-where :math:`\hat{y}` is the final combined forecast, :math:`\hat{y}_i` is the prediction from base forecaster *i*, :math:`w_i = P(\text{forecaster } i \text{ is best})` is the classifier's predicted probability that forecaster *i* will be closest to the true value, and *N* is the number of base forecasters.
+where :math:`\hat{y}` is the final combined forecast, :math:`\hat{y}_i` is the prediction from base forecaster *i*, :math:`w_i = P(\text{forecaster } i \text{ is best})` is the classifier's predicted probability that forecaster *i* is the best choice, and *N* is the number of base forecasters.
 
 This approach is adaptive: during stable periods the combiner may assign 80% weight to the tree-based model, while near historical peaks it shifts weight toward the linear model. The tutorial at :doc:`/tutorials/ensemble_forecasting` demonstrates how to visualize these weight dynamics.
+
+By default, the size of the load does not matter in this training. If peaks are most important to you, set ``combiner_sample_weight`` to give timesteps with a high load more weight, for example with ``SampleWeightConfig(method="exponential", weight_exponent=1.0)``. This can improve peak forecasts, but can make the forecasts of other timesteps less accurate.
 
 StackingCombiner
 ^^^^^^^^^^^^^^^^
