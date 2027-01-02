@@ -11,7 +11,7 @@ import pytest
 
 from openstef_core.datasets.validated_datasets import EnsembleForecastDataset, ForecastInputDataset
 from openstef_core.exceptions import NotFittedError
-from openstef_core.types import LeadTime, Q
+from openstef_core.types import LeadTime, Q, Quantile
 from openstef_meta.models.forecast_combiners.learned_weights_combiner import (
     LGBMCombinerHyperParams,
     LogisticCombinerHyperParams,
@@ -216,3 +216,65 @@ def test_predict_renormalizes_weights_when_base_model_predictions_are_nan() -> N
     assert nan_rows["quantile_P50"].mean() > 500, (
         "Predictions in the NaN region should not be systematically scaled down"
     )
+
+
+@pytest.mark.parametrize(
+    ("quantile", "expected"),
+    [
+        pytest.param(Q(0.1), -1.28, id="P10"),
+        pytest.param(Q(0.9), 1.28, id="P90"),
+    ],
+)
+def test_weights_combiner__does_not_prefer_the_narrower_band(quantile: Quantile, expected: float) -> None:
+    """Two equally good forecasters take turns in having the narrower band, so the result should be in the middle."""
+    # Arrange — the load is standard normal, so its P10 and P90 are -1.28 and 1.28
+    rng = np.random.default_rng(42)
+    n_samples = 4000
+    offset = 0.4 * rng.choice([-1, 1], n_samples)
+    dataset = EnsembleForecastDataset(
+        data=pd.DataFrame(
+            {
+                f"first__{quantile.format()}": expected + offset,
+                f"second__{quantile.format()}": expected - offset,
+                "load": rng.normal(0, 1, n_samples),
+            },
+            index=pd.date_range("2024-01-01", periods=n_samples, freq="15min"),
+        ),
+        sample_interval=timedelta(minutes=15),
+    )
+    combiner = WeightsCombiner(
+        hyperparams=LGBMCombinerHyperParams(),
+        quantiles=[quantile],
+        horizons=[LeadTime(timedelta(days=1))],
+    )
+
+    # Act
+    combiner.fit(dataset)
+    result = combiner.predict(dataset)
+
+    # Assert — always choosing the narrower band would give -0.88 and 0.88
+    assert result.data[quantile.format()].mean() == pytest.approx(expected, abs=0.1)
+
+
+def test_weights_combiner__identical_forecasters(combiner: WeightsCombiner) -> None:
+    """When all forecasters predict the same, no choice matters, and the result is that same prediction."""
+    # Arrange
+    rng = np.random.default_rng(42)
+    n_samples = 100
+    predictions = {q.format(): rng.normal(size=n_samples) for q in combiner.quantiles}
+    dataset = EnsembleForecastDataset(
+        data=pd.DataFrame(
+            {f"{name}__{q}": values for q, values in predictions.items() for name in ("first", "second")}
+            | {"load": rng.normal(size=n_samples)},
+            index=pd.date_range("2024-01-01", periods=n_samples, freq="15min"),
+        ),
+        sample_interval=timedelta(minutes=15),
+    )
+
+    # Act
+    combiner.fit(dataset)
+    result = combiner.predict(dataset)
+
+    # Assert
+    for q, values in predictions.items():
+        np.testing.assert_allclose(result.data[q], values)

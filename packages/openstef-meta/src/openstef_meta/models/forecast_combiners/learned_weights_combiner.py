@@ -21,7 +21,6 @@ from pydantic import Field, PrivateAttr
 from sklearn.base import ClassifierMixin
 from sklearn.dummy import DummyClassifier
 from sklearn.preprocessing import LabelEncoder
-from sklearn.utils.class_weight import compute_sample_weight  # type: ignore[import-untyped]
 
 from openstef_core.datasets import ForecastDataset, ForecastInputDataset, TimeSeriesDataset
 from openstef_core.datasets.validated_datasets import ENSEMBLE_COLUMN_SEP, EnsembleForecastDataset
@@ -62,7 +61,6 @@ class LGBMCombinerHyperParams(HyperParams):
         return cast(
             ClassifierMixin,
             LGBMClassifier(
-                class_weight="balanced",
                 n_estimators=self.n_estimators,
                 num_leaves=self.n_leaves,
                 reg_alpha=self.reg_alpha,
@@ -99,7 +97,6 @@ class RFCombinerHyperParams(HyperParams):
             ClassifierMixin,
             LGBMClassifier(
                 boosting_type="rf",
-                class_weight="balanced",
                 n_estimators=self.n_estimators,
                 num_leaves=self.n_leaves,
                 bagging_freq=self.bagging_freq,
@@ -147,7 +144,6 @@ class LogisticCombinerHyperParams(HyperParams):
         from sklearn.linear_model import LogisticRegression  # noqa: PLC0415
 
         classifier = LogisticRegression(
-            class_weight="balanced",
             fit_intercept=self.fit_intercept,
             C=self.c,
         )
@@ -162,6 +158,9 @@ class WeightsCombiner(ForecastCombiner):
     A classifier predicts per-timestep model weights.  Depending on ``hard_selection``,
     the combiner either picks the best forecaster (hard) or blends using predicted
     probabilities (soft).
+
+    The classifier learns which forecaster has the lowest pinball loss. Every sample counts by
+    the difference between the highest and the lowest loss, so by how much the choice matters.
     """
 
     hyperparams: HyperParams = Field(
@@ -218,7 +217,8 @@ class WeightsCombiner(ForecastCombiner):
         feature_names: list[str] = []
         for q in self.quantiles:
             base_data = data.get_base_predictions_for_quantile(quantile=q)
-            labels = self._classify_best_forecaster(base_data, quantile=q)
+            losses = self._compute_pinball_losses(base_data, quantile=q)
+            labels = losses.idxmin(axis=1)
             combined_data = combine_forecast_input_datasets(
                 input_data=base_data,
                 additional_features=additional_features,
@@ -229,7 +229,13 @@ class WeightsCombiner(ForecastCombiner):
             self._validate_labels(labels=labels, quantile=q)
             encoded_labels = self._label_encoder.transform(labels)
 
-            weights = compute_sample_weight("balanced", encoded_labels) * combined_data.sample_weight_series
+            # Without the loss differences, outer quantiles prefer the narrower band: it is closer most of the time,
+            # and the few moments outside the band, which cost most, would count the same as all others.
+            weights = combined_data.sample_weight_series
+            loss_differences = (losses.max(axis=1) - losses.min(axis=1)).loc[input_data.index]
+            if loss_differences.any():
+                weights = weights * loss_differences / loss_differences.mean()  # the mean removes the unit of the load
+
             self._models[q].fit(X=input_data, y=encoded_labels, sample_weight=weights)  # ty: ignore[unresolved-attribute]
             feature_names = list(input_data.columns)
 
@@ -237,14 +243,11 @@ class WeightsCombiner(ForecastCombiner):
         self._is_fitted = True
 
     @staticmethod
-    def _classify_best_forecaster(data: ForecastInputDataset, quantile: Quantile) -> pd.Series:
-        """Compute best-forecaster labels via pinball loss.
-
-        For each sample, returns the name of the forecaster with the lowest
-        pinball loss at the given quantile.
+    def _compute_pinball_losses(data: ForecastInputDataset, quantile: Quantile) -> pd.DataFrame:
+        """Compute the pinball loss of every forecaster at the given quantile.
 
         Returns:
-            Series with the name of the best-performing forecaster per sample.
+            DataFrame with one row per sample and one column per forecaster.
         """
         predictions = data.input_data()
         y_true = np.asarray(data.target_series)
@@ -254,8 +257,7 @@ class WeightsCombiner(ForecastCombiner):
             errors = y_true - y_pred
             return np.where(errors >= 0, quantile * errors, (quantile - 1) * errors)
 
-        losses = predictions.apply(_pinball_loss)
-        return losses.idxmin(axis=1)
+        return predictions.apply(_pinball_loss)
 
     def _validate_labels(self, labels: pd.Series, quantile: Quantile) -> None:
         # Fall back to DummyClassifier when one forecaster dominates — sklearn classifiers need ≥2 classes
